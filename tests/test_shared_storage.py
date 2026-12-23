@@ -8,16 +8,16 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import unittest
 
-from data_paths import prepare, sibling
-from integrity import save_json
-import shared_storage
-import webapp
+from b4pn.storage.data_paths import prepare, sibling
+from b4pn.storage.integrity import save_json
+from b4pn.storage import shared_storage
+from b4pn.web import webapp
 
 
 class SharedStorageTest(unittest.TestCase):
     def test_two_clients_and_local_preferences(self):
         with TemporaryDirectory() as folder, ExitStack() as stack:
-            root = Path(folder)
+            root = Path(folder).resolve()  # Windows TEMP может содержать короткое имя 8.3.
             first, second = (prepare(root / name) for name in ("first", "second"))
             share = root / "share"
             share.mkdir()

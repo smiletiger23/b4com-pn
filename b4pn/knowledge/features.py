@@ -1,11 +1,12 @@
 """Словари, аналитика каталога и журнал изменений."""
-from data_paths import sibling
+from b4pn.storage.data_paths import sibling
 import json
 import re
 from collections import defaultdict, Counter
 from datetime import datetime
-import pn
-from integrity import save_json
+from b4pn import parsing as pn
+from b4pn.storage import records
+from b4pn.storage.integrity import save_json
 
 DEFAULTS = {
     "manufacturers": {"TI":["Texas Instruments","Texas Instruments Inc"],"ONSEMI":["ON Semiconductor","ON-SEMI"],
@@ -22,11 +23,11 @@ def config(path):
     cfg = {}
     for key, default in DEFAULTS.items():
         source = sibling(path, key + ".json")
-        cfg[key] = pn.read(source) if source.exists() else default.copy()
+        cfg[key] = records.read(source) if source.exists() else default.copy()
     file=sibling(path,"knowledge.json")
     if file.exists():
         cfg["preferred_pn"] = {key: group.get("preferred_by_type", group.get("preferred"))
-                               for key, group in pn.read(file)["groups"].items()}
+                               for key, group in records.read(file)["groups"].items()}
     cfg["preferred_pn"] = {key: preferred_slots(value) for key, value in cfg["preferred_pn"].items()}
     cfg["preference_policy"] = preference_policy(cfg["preference_policy"])
     return cfg
@@ -95,7 +96,7 @@ def log(path, action, **details):
     file=sibling(path, "history.json")
     from app_version import VERSION
     save_json(file,[dict(date=datetime.now().isoformat(timespec="seconds"),action=action,
-                         version=VERSION,**details),*pn.read(file)])
+                         version=VERSION,**details),*records.read(file)])
 
 
 DICTIONARIES = ("manufacturers", "shortcuts", "required", "recognition")
@@ -104,7 +105,7 @@ DICTIONARIES = ("manufacturers", "shortcuts", "required", "recognition")
 def manage(path, data):
     action = data["action"]
     if action == "history":
-        return pn.read(sibling(path, "history.json"))
+        return records.read(sibling(path, "history.json"))
     cfg = config(path)
     if action == "dictionary":
         return dictionaries(path, data, cfg)
@@ -112,7 +113,7 @@ def manage(path, data):
         return correction(path, data, cfg)
 
     dictionary = Dictionary(cfg)
-    rows = [dictionary.enrich(pn.with_marking(r)) for r in pn.read(path)]
+    rows = [dictionary.enrich(pn.with_marking(r)) for r in records.read(path)]
     if action == "prefer":
         return prefer(path, data, cfg, rows)
     if action == "inspect":
@@ -129,7 +130,7 @@ def manage(path, data):
 
 def dictionaries(path, data, cfg):
     """Сначала проверяем все словари, затем записываем изменения."""
-    from matching import FIELDS
+    from b4pn.components import FIELDS
     for key in DICTIONARIES:
         if key not in data:
             continue
@@ -173,7 +174,7 @@ def prefer(path, data, cfg, rows):
         raise ValueError("Группа больше не содержит дублей.")
     file=sibling(path,"knowledge.json")
     if file.exists():
-        groups=pn.read(file)["groups"]
+        groups=records.read(file)["groups"]
     else:
         # Сохраняем решения из прежнего preferred_pn.json вместе с составом групп.
         groups={k:dict(preferred_by_type=v,members=[]) for k,v in cfg["preferred_pn"].items()}
@@ -197,7 +198,7 @@ def prefer(path, data, cfg, rows):
 
 
 def analytics(cfg, rows):
-    from matching import FIELDS, PRIMARY
+    from b4pn.components import FIELDS, PRIMARY
     groups=defaultdict(list)
     stats=defaultdict(Counter)
     for row in rows:
@@ -225,14 +226,14 @@ def analytics(cfg, rows):
 
 def correction(path,data,cfg):
     """Полный снимок ручной карточки. Исходная строка и PN неизменяемы."""
-    from matching import FIELDS
-    from import_catalog import classify
+    from b4pn.components import FIELDS
+    from b4pn.components import classify
     import secrets
     entries=cfg["corrections"]
     if data["action"]=="corrections":
         return entries
     code=data["code"]
-    row=next((x for x in pn.read(path) if x["pn"]==code),None)
+    row=next((x for x in records.read(path) if x["pn"]==code),None)
     if not row:
         raise ValueError("PN отсутствует в базе")
     current=entries.get(code,{})

@@ -4,9 +4,9 @@ from pathlib import Path
 import os
 import time
 
-from data_paths import GROUPS, LOCAL_CATALOG, migrate_decoders
-from integrity import save_json
-import pn
+from b4pn.storage.data_paths import GROUPS, LOCAL_CATALOG, migrate_decoders
+from b4pn.storage.integrity import save_json
+from b4pn.storage import records
 
 
 def config_file(local):
@@ -14,7 +14,7 @@ def config_file(local):
 
 
 def selected(local):
-    config = pn.read(config_file(local)) or {}
+    config = records.read(config_file(local)) or {}
     return config.get("folder", "")
 
 
@@ -93,6 +93,6 @@ def settings(local, data):
             for group in GROUPS.keys() - {"preferences", "session"}:
                 (path.parent.parent / group).mkdir(parents=True, exist_ok=True)
             with access(local, path):
-                pn.read(path)
+                records.read(path)
     save_json(config_file(local), {"folder": folder})
     return {"folder": folder}

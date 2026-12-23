@@ -7,14 +7,14 @@ import tempfile
 import threading
 from pathlib import Path
 
-import pn
-import webapp
-from excel_io import Workbook, load_workbook
-from integrity import reference
+from b4pn.storage import records
+from b4pn.web import webapp
+from b4pn.excel_io import Workbook, load_workbook
+from b4pn.storage.integrity import reference
 
 
 def run(source=None):
-    source = source or pn.DB
+    source = source or records.DB
     if not source.is_file():
         raise SystemExit("Укажите путь к тестовому components.json.")
     with tempfile.TemporaryDirectory() as folder:

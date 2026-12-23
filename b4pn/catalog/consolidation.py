@@ -4,24 +4,25 @@ from hashlib import sha256
 from io import BytesIO
 import json
 
-import features
-import pn
-from data_paths import sibling
-from excel_io import Workbook, Alignment
-from integrity import save_json
+from b4pn.knowledge import features
+from b4pn import parsing as pn
+from b4pn.storage import records
+from b4pn.storage.data_paths import sibling
+from b4pn.excel_io import Workbook, Alignment
+from b4pn.storage.integrity import save_json
 
 
 def exclusions(path):
-    return pn.read(sibling(path, "duplicate_exclusions.json")) or {}
+    return records.read(sibling(path, "duplicate_exclusions.json")) or {}
 
 
 def groups(path):
-    from matching import PRIMARY
+    from b4pn.components import PRIMARY
     dictionary = features.Dictionary(features.config(path))
-    targets = pn.read(sibling(path, "consolidation.json")) or {}
+    targets = records.read(sibling(path, "consolidation.json")) or {}
     excluded = exclusions(path)
     buckets = defaultdict(list)
-    for row in pn.read(path):
+    for row in records.read(path):
         if not pn.is_virtual(row["pn"]) or row["pn"] in excluded:
             continue
         specs = dictionary.enrich(pn.with_marking(row)).get("specs", {})
@@ -74,7 +75,7 @@ def manage(path, data):
     if not group or group["target"] != data["previous"]:
         raise ValueError("Группа или выбор изменились. Обновите список.")
     file = sibling(path, "consolidation.json")
-    targets = pn.read(file) or {}
+    targets = records.read(file) or {}
     code = data["code"]
     if code is None:
         targets.pop(group["key"], None)

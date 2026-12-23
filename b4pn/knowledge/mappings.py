@@ -1,5 +1,5 @@
 """Решения оператора хранятся отдельно от обновляемого каталога."""
-from data_paths import sibling
+from b4pn.storage.data_paths import sibling
 
 import json
 import re
@@ -24,7 +24,7 @@ def memory_index(entries):
 
 
 def conflict(name, item):
-    from matching import query_specs, FIELDS
+    from b4pn.components import query_specs, FIELDS
     if not item:
         return "PN отсутствует"
     try:
@@ -40,12 +40,13 @@ def conflict(name, item):
     return "" if any(q.get(k) and actual.get(k) for k in fields[1:]) else "Недостаточно данных для сверки"
 
 
-import pn
-from integrity import save_json
+from b4pn import parsing as pn
+from b4pn.storage import records
+from b4pn.storage.integrity import save_json
 
 
 def catalog_names(path):
-    return {r["pn"]: r["name"] for r in pn.read(path)}
+    return {r["pn"]: r["name"] for r in records.read(path)}
 
 
 def load_mappings(path):
@@ -61,7 +62,7 @@ def load_mappings(path):
 def remember(path, name, code):
     data = load_mappings(path)
     if code:
-        if not any(r["pn"] == code for r in pn.read(path)):
+        if not any(r["pn"] == code for r in records.read(path)):
             raise ValueError("PN отсутствует в базе")
         if data.get(name, {}).get("pn") != code:
             data[name] = {"pn": code, "source": "manual"}
@@ -74,9 +75,9 @@ def manage(data, path):
     """Для изменения решения проверяем, что его не заменили в другой вкладке."""
     action = data["action"]
     if action == "list_mappings":
-        import features
+        from b4pn.knowledge import features
         dictionary=features.Dictionary(features.config(path))
-        catalog = {x["pn"]: dictionary.enrich(x) for x in pn.read(path)}
+        catalog = {x["pn"]: dictionary.enrich(x) for x in records.read(path)}
         entries = load_mappings(path)
         lookup = memory_index(entries)
         return {
@@ -96,7 +97,7 @@ def manage(data, path):
             code = data.get("pn", "").strip()
             if not name or name in entries:
                 raise ValueError("Название пустое или для него уже есть решение.")
-            if not any(r["pn"] == code for r in pn.read(path)):
+            if not any(r["pn"] == code for r in records.read(path)):
                 raise ValueError("Выберите существующий PN из каталога.")
             if entry.get("pn") != code:
                 entry = {"source": "manual"}

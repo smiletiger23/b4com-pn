@@ -4,8 +4,8 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-from integrity import save_json
-from mpn_decoder import check
+from b4pn.storage.integrity import save_json
+from b4pn.decoder import check
 
 
 BUNDLED_RULES = Path("data/decoders/release-rules.json")

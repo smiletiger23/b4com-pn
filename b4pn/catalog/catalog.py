@@ -3,11 +3,13 @@
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 
-import pn
-from features import has_correction
-from data_paths import sibling
-from import_catalog import aliases
-from matching import FIELDS, settings
+from b4pn import parsing as pn
+from b4pn.storage import records
+from b4pn.knowledge.features import has_correction
+from b4pn.storage.data_paths import sibling
+from b4pn.catalog.import_catalog import aliases
+from b4pn.components import FIELDS
+from b4pn.comparison import settings
 
 LIMIT = 40
 
@@ -57,9 +59,9 @@ def matches(value, selected):
 
 def search_page(data, path, query):
     """Точное совпадение PN важнее поиска по маркировке и свободному тексту."""
-    overrides = pn.read(sibling(path, "corrections.json")) or {}
+    overrides = records.read(sibling(path, "corrections.json")) or {}
     rows = [dict(r,specs=overrides[r["pn"]]["specs"],corrected=True) if has_correction(r, overrides)
-            else pn.with_marking(r) for r in pn.read(path)]
+            else pn.with_marking(r) for r in records.read(path)]
     total = len(rows)
     variants = aliases(path)
     try:

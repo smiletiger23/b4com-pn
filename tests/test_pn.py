@@ -2,7 +2,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from pn import parse, read, search, write
+from b4pn.parsing import parse, search
+from b4pn.storage.records import read, write
 
 sample = "| 293233 3300PF 10% 25V X7R 0402,   MURATA,R |"
 
@@ -41,7 +42,7 @@ class Catalog(unittest.TestCase):
             parse("10pF 22pF")
 
     def test_manual_add_disabled(self):
-        from webapp import process
+        from b4pn.web.webapp import process
 
         with TemporaryDirectory() as folder:
             path = Path(folder) / "components.json"
@@ -68,7 +69,7 @@ class Catalog(unittest.TestCase):
                 self.assertEqual(parse(text)["specs"][key], {"value": value, "unit": unit})
 
     def test_scope(self):
-        from import_catalog import collect
+        from b4pn.catalog.import_catalog import collect
 
         rows, _ = collect(
             [
@@ -83,7 +84,7 @@ class Catalog(unittest.TestCase):
         self.assertEqual(rows[2]["specs"]["kind"], "Конденсатор")
 
     def test_virtual(self):
-        from import_catalog import collect
+        from b4pn.catalog.import_catalog import collect
 
         for code, expected in [
             ("240001", True),
@@ -105,7 +106,7 @@ class Catalog(unittest.TestCase):
             self.assertEqual(parse(text)["specs"]["kind"], kind)
 
     def test_fuses(self):
-        from import_catalog import collect
+        from b4pn.catalog.import_catalog import collect
 
         names = [
             "Предохранитель самовосстанавливающийся 0,75А 6В 0,18Ом SMD",
@@ -123,9 +124,9 @@ class Catalog(unittest.TestCase):
     def test_mappings_survive_update(self):
         from io import BytesIO
 
-        from batch import load_mappings, match_file, remember
-        from excel_io import Workbook
-        from import_catalog import update_catalog
+        from b4pn.supply.batch import load_mappings, match_file, remember
+        from b4pn.excel_io import Workbook
+        from b4pn.catalog.import_catalog import update_catalog
 
         def sheet(*rows):
             b = Workbook()
@@ -163,8 +164,8 @@ class Catalog(unittest.TestCase):
     def test_saved_pn_highlight(self):
         from io import BytesIO
 
-        from batch import load_workbook, match_file
-        from excel_io import Workbook
+        from b4pn.supply.batch import load_workbook, match_file
+        from b4pn.excel_io import Workbook
 
         with TemporaryDirectory() as folder:
             db = Path(folder) / "components.json"
@@ -200,8 +201,8 @@ class Catalog(unittest.TestCase):
     def test_final_excel_colors(self):
         from io import BytesIO
 
-        from batch import load_workbook, match_file
-        from excel_io import Workbook
+        from b4pn.supply.batch import load_workbook, match_file
+        from b4pn.excel_io import Workbook
 
         with TemporaryDirectory() as folder:
             db = Path(folder) / "components.json"
@@ -225,9 +226,9 @@ class Catalog(unittest.TestCase):
         import json
         from io import BytesIO
 
-        from excel_io import Workbook
-        from import_catalog import update_catalog
-        from integrity import reference
+        from b4pn.excel_io import Workbook
+        from b4pn.catalog.import_catalog import update_catalog
+        from b4pn.storage.integrity import reference
 
         with TemporaryDirectory() as folder:
             db = Path(folder) / "components.json"
@@ -272,10 +273,10 @@ class Catalog(unittest.TestCase):
     def test_reparse_approval(self):
         from io import BytesIO
 
-        import reparse
-        from excel_io import Workbook
-        from import_catalog import update_catalog
-        from integrity import reference, save_json
+        from b4pn.catalog import reparse
+        from b4pn.excel_io import Workbook
+        from b4pn.catalog.import_catalog import update_catalog
+        from b4pn.storage.integrity import reference, save_json
 
         with TemporaryDirectory() as folder:
             db = Path(folder) / "components.json"
@@ -322,9 +323,9 @@ class Catalog(unittest.TestCase):
     def test_mixed_catalog(self):
         from io import BytesIO
 
-        from batch import load_workbook, match_file
-        from excel_io import Workbook
-        from import_catalog import collect
+        from b4pn.supply.batch import load_workbook, match_file
+        from b4pn.excel_io import Workbook
+        from b4pn.catalog.import_catalog import collect
 
         with TemporaryDirectory() as folder:
             db = Path(folder) / "components.json"
@@ -349,7 +350,7 @@ class Catalog(unittest.TestCase):
             )
 
     def test_model_numbers(self):
-        import pn
+        from b4pn import parsing as pn
 
         for name, model in [
             (
@@ -371,8 +372,8 @@ class Catalog(unittest.TestCase):
     def test_supply_markings(self):
         from io import BytesIO
 
-        from batch import load_workbook, match_file
-        from excel_io import Workbook
+        from b4pn.supply.batch import load_workbook, match_file
+        from b4pn.excel_io import Workbook
 
         with TemporaryDirectory() as folder:
             db = Path(folder) / "components.json"
@@ -400,7 +401,7 @@ class Catalog(unittest.TestCase):
             self.assertNotIn("suggestions", groups["2N7002"])
 
     def test_diode_led_connector(self):
-        from pn import query_marking
+        from b4pn.parsing import query_marking
 
         for text, kind, marking in [
             ("Диод 1N4148W 75V 0.15A SOD123", "Диод", "1N4148W"),
@@ -420,8 +421,8 @@ class Catalog(unittest.TestCase):
     def test_diode_led_connector_supply(self):
         from io import BytesIO
 
-        from batch import load_workbook, match_file
-        from excel_io import Workbook
+        from b4pn.supply.batch import load_workbook, match_file
+        from b4pn.excel_io import Workbook
 
         with TemporaryDirectory() as folder:
             db = Path(folder) / "components.json"

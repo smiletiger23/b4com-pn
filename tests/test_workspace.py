@@ -6,13 +6,15 @@ from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
-import pn
-import webapp
-import workspace
-from excel_io import Workbook, load_workbook
-from integrity import save_json, reference
-from mappings import remember, load_mappings, normalized
-from matching import explain, settings, weights
+from b4pn import parsing as pn
+from b4pn.catalog.catalog import matches
+from b4pn.web import webapp
+from b4pn.web import workspace
+from b4pn.excel_io import Workbook, load_workbook
+from b4pn.storage.integrity import save_json, reference
+from b4pn.knowledge.mappings import remember, load_mappings, normalized
+from b4pn.supply.matching import explain
+from b4pn.comparison import settings, weights
 
 
 class WorkspaceTests(unittest.TestCase):
@@ -86,9 +88,9 @@ class WorkspaceTests(unittest.TestCase):
         data=dict(filters={"resistance":dict(op="range",arg="2000",end="10000"),
                            "tolerance":dict(op="in",arg=["1 %","5 %"])},sort="tolerance",desc=True)
         self.assertEqual([x["pn"] for x in webapp.process(data,self.path)["items"]],["240003","240002"])
-        self.assertTrue(webapp.matches("0 Ω",dict(op="<",arg="0,5")))
-        self.assertFalse(webapp.matches("",dict(op="<",arg="1")))
-        self.assertTrue(webapp.matches("",dict(op="empty")))
+        self.assertTrue(matches("0 Ω",dict(op="<",arg="0,5")))
+        self.assertFalse(matches("",dict(op="<",arg="1")))
+        self.assertTrue(matches("",dict(op="empty")))
 
     def test_normalization(self):
         self.assertEqual(normalized(" SMD   0,4   µF "),normalized("smd 0.4 µf"))

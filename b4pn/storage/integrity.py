@@ -1,5 +1,5 @@
 """Сверка каталога по PN. Порядок строк и ключей JSON несущественен."""
-from data_paths import sibling
+from b4pn.storage.data_paths import sibling
 
 import json
 from pathlib import Path

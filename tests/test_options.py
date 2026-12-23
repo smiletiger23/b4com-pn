@@ -3,10 +3,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-import pn
-import webapp
-from excel_io import Workbook, load_workbook
-from matching import SupplyMatcher, preferences
+from b4pn import parsing as pn
+from b4pn.storage import records
+from b4pn.web import webapp
+from b4pn.excel_io import Workbook, load_workbook
+from b4pn.supply.matching import SupplyMatcher
+from b4pn.comparison import preferences
 
 
 class MatchingOptions(TestCase):
@@ -14,7 +16,7 @@ class MatchingOptions(TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.db = Path(folder.name) / "components.json"
-        pn.write([pn.parse("220001 Резистор 4K7"), pn.parse("240001 Резистор 4K7")], self.db)
+        records.write([pn.parse("220001 Резистор 4K7"), pn.parse("240001 Резистор 4K7")], self.db)
 
     def test_dielectric(self):
         for value in ("NP0", "C0G", "c0g", "np0"):
@@ -31,7 +33,7 @@ class MatchingOptions(TestCase):
         self.assertEqual(matcher.resolve("4K7", 2, {}, {"4K7":"220001"})[0][0]["pn"], "220001")
 
     def test_ignored_primary(self):
-        pn.write([pn.parse("220001 Резистор 4K7 1%")], self.db)
+        records.write([pn.parse("220001 Резистор 4K7 1%")], self.db)
         matcher = SupplyMatcher(self.db, False, {}, {"Резистор":["resistance"]})
         self.assertTrue(matcher.candidates("10K 1%")[0])
         self.assertFalse(matcher.candidates("10K")[0])
@@ -56,7 +58,7 @@ class MatchingOptions(TestCase):
         self.assertEqual(sheet["B3"].value, "240001")
 
     def test_missing_is_not_a_wildcard_for_known_values(self):
-        pn.write([pn.parse("220001 4K7"), pn.parse("220002 4K7 0.25W"),
+        records.write([pn.parse("220001 4K7"), pn.parse("220002 4K7 0.25W"),
                   pn.parse("220003 4K7 0.5W"), pn.parse("220004 10K")], self.db)
         for mode, expected in [("strict", ["220002"]), ("missing", ["220001", "220002"]),
                                ("ignore", ["220001", "220002", "220003"])]:
@@ -65,7 +67,7 @@ class MatchingOptions(TestCase):
             self.assertEqual([row["pn"] for row in hits], expected)
 
     def test_missing_nominal(self):
-        pn.write([pn.parse("220001 Резистор 1%"), pn.parse("220002 10K 1%")], self.db)
+        records.write([pn.parse("220001 Резистор 1%"), pn.parse("220002 10K 1%")], self.db)
         matcher = SupplyMatcher(self.db, False, {}, {})
         self.assertEqual([r["pn"] for r in matcher.candidates("4K7 1%")[0]], ["220001"])
         self.assertFalse(matcher.candidates("4K7")[0])
@@ -85,7 +87,7 @@ class MatchingOptions(TestCase):
     def test_catalog_values(self):
         rows = [pn.parse(str(240000+i) + " 4K7 0.25W") for i in range(42)]
         rows.extend([pn.parse("220001 4K7"), pn.parse("220002 4K7 0.5W")])
-        pn.write(rows, self.db)
+        records.write(rows, self.db)
         query = dict(kind="Резистор", field="power", page=1)
         result = webapp.process(query, self.db)
         self.assertEqual(result["count"], 43)
@@ -97,7 +99,7 @@ class MatchingOptions(TestCase):
         self.assertEqual(webapp.process(query, self.db)["items"][0]["pn"], "220002")
 
     def test_catalog_multiple(self):
-        pn.write([pn.parse(x) for x in ("240001 10K 1% 0402", "240002 10K 5% 0402",
+        records.write([pn.parse(x) for x in ("240001 10K 1% 0402", "240002 10K 5% 0402",
                  "240003 10K 1% 0603", "240004 4K7 1% 0402")], self.db)
         filters = dict(resistance="=10000 Ω", tolerance="=1 %", package="=0402")
         result = webapp.process(dict(filters=filters,kind="Резистор"),self.db)
@@ -105,7 +107,7 @@ class MatchingOptions(TestCase):
         self.assertEqual(result["options"]["package"], {"0402":1, "0603":1})
 
     def test_catalog_headers(self):
-        from import_catalog import records
+        from b4pn.catalog.import_catalog import records
         book = Workbook()
         book.active.append(["Титульный лист"])
         sheet = book.create_sheet()
@@ -151,7 +153,7 @@ class MatchingOptions(TestCase):
                 worker.join()
 
     def test_clean_import_known_alias(self):
-        from import_catalog import update_catalog
+        from b4pn.catalog.import_catalog import update_catalog
         db = self.db.with_name("fresh.json")
         book = Workbook()
         book.active.append(["Название", "Внутренний артикул"])
@@ -163,7 +165,7 @@ class MatchingOptions(TestCase):
         self.assertEqual(update_catalog(buf, db)["unchanged"], 1)
 
     def test_diagnostics_persist_after_reimport(self):
-        from import_catalog import update_catalog
+        from b4pn.catalog.import_catalog import update_catalog
         db = self.db.with_name("new.json")
         book = Workbook()
         for row in [["PN", "Название"], ["240001", "Резистор 4K7"],
@@ -180,8 +182,8 @@ class MatchingOptions(TestCase):
             self.assertEqual(webapp.process(dict(action="diagnostics",group="missing"),db)["items"][0]["row"],5)
 
     def test_structured_fallback(self):
-        from import_catalog import collect
-        import reparse
+        from b4pn.catalog.import_catalog import collect
+        from b4pn.catalog import reparse
         name = "Вилка на плату 2х5 шаг 2,54мм угловая"
         rows, review = collect([{"A":"240001", "C":name}])
         self.assertFalse(review)
@@ -189,7 +191,7 @@ class MatchingOptions(TestCase):
         spec = rows[0]["specs"]
         self.assertEqual((spec["contacts"], spec["rows"], spec["pitch"]["value"]), ("10", "2", "2.54"))
         self.assertNotIn("marking", spec)
-        pn.write(rows, self.db)
+        records.write(rows, self.db)
         matcher = SupplyMatcher(self.db, False, {})
         hits, hints = matcher.candidates("Вилка 2x5 шаг 2.54мм")
         self.assertFalse(hits)
@@ -233,8 +235,8 @@ class MatchingOptions(TestCase):
                 self.assertEqual("".join(p[side] for p in parts if p[2]), changed)
 
     def test_minimum_similarity(self):
-        from matching import settings
-        pn.write([pn.parse("240001 Микросхема TPS2065DBVT")], self.db)
+        from b4pn.comparison import settings
+        records.write([pn.parse("240001 Микросхема TPS2065DBVT")], self.db)
         name = "TPS9876XYZ"
         self.assertEqual(settings(self.db)[1], 10)
         hits, hints = SupplyMatcher(self.db, False, {}).candidates(name)

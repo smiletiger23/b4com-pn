@@ -1,11 +1,13 @@
 """Подключение дешифратора MPN к каталогу приложения."""
 from functools import partial
 
-from data_paths import sibling
-from features import Dictionary, config
-from matching import FIELDS, PRIMARY, fits, preferences
-import mpn_decoder
-import pn
+from b4pn.storage.data_paths import sibling
+from b4pn.knowledge.features import Dictionary, config
+from b4pn.components import FIELDS, PRIMARY
+from b4pn.comparison import fits, preferences
+from b4pn import decoder
+from b4pn import parsing as pn
+from b4pn.storage import records
 
 
 def candidates(path, specs, mode):
@@ -19,7 +21,7 @@ def candidates(path, specs, mode):
     hits = []
     if not wanted:
         raise ValueError("Включите для сравнения хотя бы одну расшифрованную характеристику.")
-    for row in pn.read(path):
+    for row in records.read(path):
         virtual = pn.is_virtual(row["pn"])
         if (mode == "yes" and not virtual) or (mode == "real" and virtual):
             continue
@@ -39,6 +41,6 @@ def candidates(path, specs, mode):
 
 
 def process(path, data):
-    return mpn_decoder.process(
+    return decoder.process(
         sibling(path, "decoders.json"), data, match_candidates=partial(candidates, path)
     )

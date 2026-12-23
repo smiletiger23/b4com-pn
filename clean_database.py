@@ -1,7 +1,7 @@
 """Очистка локальной базы перед выпуском с сохранением библиотеки MPN."""
 from datetime import datetime
 
-from data_paths import ROOT, migrate_decoders
+from b4pn.storage.data_paths import ROOT, migrate_decoders
 
 
 def clean(root=ROOT):
