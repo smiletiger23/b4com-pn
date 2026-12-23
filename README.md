@@ -163,12 +163,12 @@ Enter подтверждает, вправо пропускает, влево в
 
 ### Выпуски дешифратора и подключение к приложению
 
-Исходники модуля развиваются в `develop-decoders`. Приложение хранит в
+Исходники модуля развиваются в `feature/decoders`. Приложение хранит в
 `mpn_decoder/` копию опубликованного пакета. Тег и контрольные суммы закреплены
 в `mpn_decoder.lock.json`. Для обновления создавайте ветку от `develop` и
-отдельный PR. Ветку `develop-decoders` целиком вливать не требуется.
+отдельный PR. Ветку `feature/decoders` целиком вливать не требуется.
 
-1. В `develop-decoders` обновите `mpn_decoder.__version__`, проверьте модуль,
+1. В `feature/decoders` обновите `mpn_decoder.__version__`, проверьте модуль,
    поставьте тег `mpn-decoder-vX.Y.Z` на проверенный коммит и отправьте тег.
 2. Соберите архив командой
    `git archive --format=zip --output=mpn-decoder-X.Y.Z.zip mpn-decoder-vX.Y.Z mpn_decoder`.
