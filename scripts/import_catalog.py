@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 
-from b4pn.catalog.import_catalog import update_catalog
+from b4pn.catalog.importer import update_catalog
 
 if __name__ == "__main__":
     try:

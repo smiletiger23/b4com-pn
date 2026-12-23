@@ -53,7 +53,7 @@ class ParsingTests(unittest.TestCase):
                 self.assertEqual(parse(text)["specs"][key], {"value": value, "unit": unit})
 
     def test_virtual(self):
-        from b4pn.catalog.import_catalog import collect
+        from b4pn.catalog.importer import collect
 
         for code, expected in [
             ("240001", True),
@@ -75,7 +75,7 @@ class ParsingTests(unittest.TestCase):
             self.assertEqual(parse(text)["specs"]["kind"], kind)
 
     def test_fuses(self):
-        from b4pn.catalog.import_catalog import collect
+        from b4pn.catalog.importer import collect
 
         names = [
             "Предохранитель самовосстанавливающийся 0,75А 6В 0,18Ом SMD",

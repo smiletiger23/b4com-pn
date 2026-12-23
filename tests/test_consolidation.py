@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from b4pn.catalog import consolidation
-from b4pn.catalog.import_catalog import update_catalog
+from b4pn.catalog.importer import update_catalog
 from b4pn.catalog.integrity import ImportWarning
 from b4pn.excel_io import Workbook, load_workbook
 from b4pn.storage.catalog import reference

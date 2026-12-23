@@ -15,15 +15,22 @@
 | Типы, единицы, подписи, поля сравнения и MPN | domain/schema.py | test_matching, test_parsing |
 | Извлечение параметров | domain/parser.py вызывает passive.py и markings.py. Допуск и статус определяет classification.py | test_parsing, test_catalog |
 | Порог, веса и сравнение | storage/preferences.py загружает настройки, domain/comparison.py проверяет и применяет их | test_options, test_matching |
-| Расшифровка MPN | web/decoder_adapter.py связывает каталог с библиотекой storage/rules.py. Алгоритмы в domain/mpn.py, обновление поставляемых правил в storage/release_data.py | test_decoder, test_release_data |
+| Расшифровка MPN | web/decoder_adapter.py связывает каталог с библиотекой storage/mpn_rules.py. Алгоритмы в domain/mpn.py, обновление поставляемых правил в storage/release_data.py | test_mpn, test_mpn_rules, test_release_data |
 | Поиск | catalog/search.py и domain/markings.py | test_catalog, test_options |
-| Загрузка XLSX | excel_io.py и catalog/import_catalog.py. Перед записью catalog/integrity.py проверяет расхождения | test_catalog, test_options |
+| Загрузка XLSX | excel_io.py и catalog/importer.py. Перед записью catalog/integrity.py проверяет расхождения | test_catalog, test_options |
 | Повторный разбор и группы замен | catalog/reparse.py и catalog/consolidation.py | test_catalog, test_consolidation |
 | Подбор по поставке | supply/jobs.py создаёт снимок, batch.py обходит книгу, matching.py загружает данные для domain/matching.py | test_supply_excel, test_matching |
-| Ручные решения | knowledge/mappings.py хранит связи, dictionary.py загружает настройки, corrections.py проверяет правки, service.py управляет предпочтениями и аналитикой. domain/knowledge.py применяет переданные правила в памяти | test_features, test_workspace |
+| Ручные решения | knowledge/mappings.py хранит связи, dictionary.py загружает настройки, corrections.py проверяет правки, service.py управляет предпочтениями и аналитикой. domain/knowledge.py применяет переданные правила в памяти | test_knowledge, test_workspace |
 | Продолжение поставки | supply/session.py сохраняет снимок и прогресс, web/transfer.py обслуживает перенос данных и настроек | test_workspace |
 | Сохранение файлов | paths.py задаёт корни и миграции, storage/json_io.py заменяет JSON через временный файл, storage/catalog.py отвечает за строки, контрольную копию и варианты названий | test_storage |
 | Общая база и восстановление | storage/shared.py управляет блокировкой и выбором базы, storage/backups.py создаёт и восстанавливает снимки | test_shared_storage, test_storage |
+
+## Одинаковые названия в разных папках
+
+- `domain/matching.py` принимает данные в памяти. `supply/matching.py` загружает настройки и каталог для этого алгоритма. `scripts/batch.py` запускает обработку из терминала.
+- `domain/mpn.py` проверяет и декодирует правило. `storage/mpn_rules.py` хранит правила. `web/decoder_adapter.py` связывает результат с поиском PN. Редактор находится в `static/decoders.js`, его разметка в `resources/decoder_panel.html`.
+- `domain/knowledge.py` применяет переданные решения. Папка `knowledge/` отвечает за управление ими. Для ручных соответствий смотрите `knowledge/mappings.py` и `static/mappings.js`.
+- Команда `scripts/import_catalog.py` вызывает `catalog/importer.py`. Перед подтверждением изменений проверьте результаты сверки в `catalog/integrity.py`.
 
 ## Правила зависимостей
 
@@ -32,7 +39,7 @@
 - knowledge не зависит от catalog и supply. Каталог не зависит от поставок. Для совместной логики сначала определите, работает ли она с данными в памяти или требует файлов.
 - Только web управляет HTTP. В server.py находятся маршруты и жизненный цикл вкладок. actions.py распределяет прикладные команды. Корневой webapp.py служит точкой входа для start.cmd и PyInstaller.
 - Статические скрипты загружаются с defer в порядке index.html и используют общую область видимости. app.js объявляет общие функции, catalog.js отвечает за каталог, session.js за предпросмотр и восстановление, database.js за импорт и управление хранилищем. При добавлении скрипта обновите index.html и ASSETS в web/server.py.
-- Данные и ресурсы разделены. В EXE ресурсы читаются из каталога распаковки, пользовательские данные лежат рядом с исполняемым файлом. См. [структуру данных](../Данные.md).
+- Данные и ресурсы разделены. В EXE ресурсы читаются из каталога распаковки, пользовательские данные лежат рядом с исполняемым файлом. См. [структуру данных](data.md).
 
 ## Как расширить программу
 
@@ -46,10 +53,12 @@
 
 | Раньше | Теперь |
 | --- | --- |
+| b4pn.catalog.import_catalog | b4pn.catalog.importer |
+| b4pn.storage.rules | b4pn.storage.mpn_rules |
 | b4pn.parsing | b4pn.domain |
 | b4pn.components | b4pn.domain.schema и b4pn.domain.classification |
 | b4pn.comparison | b4pn.domain.comparison и b4pn.storage.preferences |
-| b4pn.decoder.decode и b4pn.decoder.process | b4pn.domain.decode и b4pn.storage.rules.process |
+| b4pn.decoder.decode и b4pn.decoder.process | b4pn.domain.decode и b4pn.storage.mpn_rules.process |
 | b4pn.storage.data_paths | b4pn.paths |
 | b4pn.storage.records.read и write | b4pn.storage.json_io.read и b4pn.storage.catalog.write |
 | b4pn.storage.integrity | b4pn.catalog.integrity для сверки, b4pn.storage.json_io для записи |

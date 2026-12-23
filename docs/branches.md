@@ -6,14 +6,29 @@
 | --- | --- |
 | main | Заморожена. Не обновлять и не использовать как основу задач до отдельного решения. |
 | develop | Актуальный код приложения. Отсюда создаём ветки задач и сюда направляем PR. |
-| feature/<область>-<задача> | Новая функция, например feature/decoder-validation |
-| fix/<область>-<задача> | Исправление ошибки, например fix/catalog-filter |
-| refactor/<задача> | Изменение структуры кода без изменения поведения |
+| `feature/<область>-<задача>` | Новая функция, например feature/decoder-validation |
+| `fix/<область>-<задача>` | Исправление ошибки, например fix/catalog-filter |
+| `refactor/<задача>` | Изменение структуры кода без изменения поведения |
 
 Выберите область по [карте модулей](architecture.md). В одну ветку включайте
 связанные изменения Python, интерфейса, тестов и документации. После проверки
 и принятия PR в develop удалите ветку задачи. Если применялся squash, сравните
 содержание с коммитом объединения. Проверки одной лишь истории предков недостаточно.
+
+## Обычная задача
+
+В чистой рабочей папке обновите develop и выберите короткое название по области и результату изменения.
+
+```powershell
+git switch develop
+git pull --ff-only origin develop
+git switch -c feature/catalog-filters
+```
+
+Проверьте изменения по [README](../README.md#проверки). Перед публикацией просмотрите
+`git diff --cached`. В PR выберите базовую ветку **develop** вручную, поскольку
+по умолчанию GitHub предлагает main. В описании укажите, как проверить результат
+и как он влияет на сохранённые каталоги, настройки и сессии.
 
 ## Как работать над MPN параллельно с основной программой
 
@@ -27,7 +42,7 @@ git fetch origin develop
 git worktree add -b feature/decoder-validation "../PN-decoder-validation" origin/develop
 Set-Location "../PN-decoder-validation"
 git branch --unset-upstream
-python -m unittest tests.test_decoder tests.test_matching
+python -m unittest tests.test_mpn tests.test_mpn_rules tests.test_matching
 .\start.cmd
 ```
 

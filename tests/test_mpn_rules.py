@@ -4,10 +4,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from b4pn.storage.rules import process
+from b4pn.storage.mpn_rules import process
 
 
-class DecoderTests(TestCase):
+class MpnRulesTests(TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)

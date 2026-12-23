@@ -8,7 +8,7 @@ from b4pn.domain.knowledge import Dictionary
 from b4pn.domain.schema import FIELDS, PRIMARY
 from b4pn.knowledge.dictionary import config
 from b4pn.paths import sibling
-from b4pn.storage import rules as decoder
+from b4pn.storage import mpn_rules
 from b4pn.storage.json_io import read as read_json
 from b4pn.storage.preferences import preferences
 
@@ -44,4 +44,4 @@ def candidates(path, specs, mode):
 
 
 def process(path, data):
-    return decoder.process(sibling(path, "decoders.json"), data, match_candidates=partial(candidates, path))
+    return mpn_rules.process(sibling(path, "decoders.json"), data, match_candidates=partial(candidates, path))

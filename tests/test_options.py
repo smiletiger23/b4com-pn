@@ -130,7 +130,7 @@ class MatchingOptions(TestCase):
         self.assertEqual(result["options"]["package"], {"0402": 1, "0603": 1})
 
     def test_catalog_headers(self):
-        from b4pn.catalog.import_catalog import records
+        from b4pn.catalog.importer import records
 
         book = Workbook()
         book.active.append(["Титульный лист"])
@@ -177,7 +177,7 @@ class MatchingOptions(TestCase):
                 worker.join()
 
     def test_clean_import_known_alias(self):
-        from b4pn.catalog.import_catalog import update_catalog
+        from b4pn.catalog.importer import update_catalog
 
         db = self.db.with_name("fresh.json")
         book = Workbook()
@@ -190,7 +190,7 @@ class MatchingOptions(TestCase):
         self.assertEqual(update_catalog(buf, db)["unchanged"], 1)
 
     def test_diagnostics_persist_after_reimport(self):
-        from b4pn.catalog.import_catalog import update_catalog
+        from b4pn.catalog.importer import update_catalog
 
         db = self.db.with_name("new.json")
         book = Workbook()
@@ -218,7 +218,7 @@ class MatchingOptions(TestCase):
 
     def test_structured_fallback(self):
         from b4pn.catalog import reparse
-        from b4pn.catalog.import_catalog import collect
+        from b4pn.catalog.importer import collect
 
         name = "Вилка на плату 2х5 шаг 2,54мм угловая"
         rows, review = collect([{"A": "240001", "C": name}])

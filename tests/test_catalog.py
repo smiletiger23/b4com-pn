@@ -24,7 +24,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(parse("10000 pF")["specs"]["capacitance"]["value"], "10000")
 
     def test_scope(self):
-        from b4pn.catalog.import_catalog import collect
+        from b4pn.catalog.importer import collect
 
         rows, _ = collect(
             [
@@ -40,7 +40,7 @@ class CatalogTests(unittest.TestCase):
         import json
         from io import BytesIO
 
-        from b4pn.catalog.import_catalog import update_catalog
+        from b4pn.catalog.importer import update_catalog
         from b4pn.excel_io import Workbook
         from b4pn.storage.catalog import reference
 
@@ -88,7 +88,7 @@ class CatalogTests(unittest.TestCase):
         from io import BytesIO
 
         from b4pn.catalog import reparse
-        from b4pn.catalog.import_catalog import update_catalog
+        from b4pn.catalog.importer import update_catalog
         from b4pn.excel_io import Workbook
         from b4pn.storage.catalog import reference
         from b4pn.storage.json_io import save_json
@@ -124,7 +124,7 @@ class CatalogTests(unittest.TestCase):
     def test_mixed_catalog(self):
         from io import BytesIO
 
-        from b4pn.catalog.import_catalog import collect
+        from b4pn.catalog.importer import collect
         from b4pn.excel_io import Workbook, load_workbook
         from b4pn.supply.batch import match_file
 

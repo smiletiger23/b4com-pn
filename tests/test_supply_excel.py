@@ -12,7 +12,7 @@ class SupplyExcelTests(unittest.TestCase):
     def test_mappings_survive_update(self):
         from io import BytesIO
 
-        from b4pn.catalog.import_catalog import update_catalog
+        from b4pn.catalog.importer import update_catalog
         from b4pn.excel_io import Workbook
         from b4pn.knowledge.mappings import load_mappings, remember
         from b4pn.supply.batch import match_file

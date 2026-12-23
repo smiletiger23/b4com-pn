@@ -5,7 +5,7 @@ import json
 from functools import lru_cache
 
 from b4pn import domain as pn
-from b4pn.catalog.import_catalog import backup_catalog
+from b4pn.catalog.importer import backup_catalog
 from b4pn.domain import knowledge
 from b4pn.domain.classification import classify
 from b4pn.knowledge.dictionary import config as load_knowledge
