@@ -37,7 +37,7 @@
 
 Добавьте проверочные примеры с ожидаемыми значениями. Выключенные правила можно хранить как черновики. При импорте одного JSON правило открывается для проверки и записывается только при сохранении. В поиске активные серии проверяются автоматически. Для полностью разобранных артикулов кнопка «Подобрать PN» ищет кандидатов по характеристикам с выбранным приоритетом PN. Полный разбор означает соответствие правилу. Наличие артикула в ассортименте проверяйте по документации изготовителя.
 
-Правила MPN хранятся отдельно в data/decoders/decoders.json. Для переноса библиотеки копируйте папку data/decoders. При подготовке выпуска сохраняйте её вместе с программой. Скрипт clean_database.py переносит локальные каталог, знания, сессии и журналы в archive, сохраняя библиотеку MPN, настройки и резервные копии. Запускайте его при закрытой программе.
+Правила MPN хранятся отдельно в data/decoders/decoders.json. Для переноса библиотеки копируйте папку data/decoders. При подготовке выпуска сохраняйте её вместе с программой. Команда `python -m scripts.clean_database` переносит локальные каталог, знания, сессии и журналы в archive, сохраняя библиотеку MPN, настройки и резервные копии. Запускайте его при закрытой программе.
 
 Для обновления закройте программу, распакуйте новый архив поверх папки установки
 и запустите новый EXE. При открытии вкладки «Расшифровка MPN» программа добавит
@@ -58,7 +58,8 @@
 | Папка | Назначение |
 |---|---|
 | b4pn | Код приложения |
-| b4pn/decoder | Дешифрация MPN и обработка библиотеки правил |
+| b4pn/domain | Переносимые алгоритмы разбора, сравнения, подбора и дешифрации |
+| scripts | Служебные команды для запуска через python -m |
 | docs | Архитектура и работа с ветками |
 | data | Каталог, знания, настройки, сессия, журналы и резервные копии |
 | static и resources | Код интерфейса, стили, значок и встроенные варианты названий |
@@ -85,26 +86,26 @@
 
 ## Где менять код
 
-[Карта модулей и зависимостей](docs/architecture.md) · [Ветки и порядок разработки](docs/branches.md)
+[Подключение алгоритмов к другой программе](docs/reuse.md) · [Карта модулей](docs/architecture.md) · [Ветки и порядок разработки](docs/branches.md)
 
 В корне остались команды запуска, сопровождения и сборки. Реализация приложения
 находится в `b4pn/`. Для поиска по коду начните с нужного сценария.
 
 | Сценарий | Python | Интерфейс |
 | --- | --- | --- |
-| Расшифровка MPN | b4pn/decoder/, b4pn/web/decoders.py | resources/decoder_panel.html, static/decoders.js |
-| Классификация и сравнение | b4pn/components.py, b4pn/comparison.py | Настройки подбора |
-| Разбор названия и маркировки | b4pn/parsing.py | static/tools.js |
-| Поиск и фильтры | b4pn/catalog/catalog.py | static/catalog.js |
+| Расшифровка MPN | b4pn/domain/mpn.py, b4pn/storage/rules.py, b4pn/web/decoder_adapter.py | resources/decoder_panel.html, static/decoders.js |
+| Классификация и сравнение | b4pn/domain/classification.py, comparison.py, schema.py | Настройки подбора |
+| Разбор названия и маркировки | b4pn/domain/parser.py, passive.py, markings.py | static/catalog.js |
+| Поиск и фильтры | b4pn/catalog/search.py | static/catalog.js |
 | Импорт и повторный разбор | b4pn/catalog/import_catalog.py, reparse.py | static/database.js |
 | Объединение позиций | b4pn/catalog/consolidation.py | static/consolidation.js |
-| Подбор и выгрузка | b4pn/supply/jobs.py, matching.py, batch.py | static/supply.js, static/review.js |
-| Соответствия, словари и правки | b4pn/knowledge/mappings.py, features.py | static/decisions.js, static/knowledge.js |
-| Настройки и сессии | b4pn/web/actions.py, workspace.py | static/settings.js, static/tools.js |
-| HTTP и раздача файлов | b4pn/web/webapp.py | index.html, static/app.css |
+| Подбор и выгрузка | b4pn/domain/matching.py, b4pn/supply/jobs.py, batch.py | static/supply.js, static/review.js |
+| Соответствия, словари и правки | b4pn/knowledge/mappings.py, dictionary.py, corrections.py, service.py | static/decisions.js, static/knowledge.js |
+| Настройки и сессии | b4pn/web/actions.py, b4pn/supply/session.py | static/settings.js, static/session.js |
+| HTTP и раздача файлов | b4pn/web/server.py | index.html, static/app.css |
 
 Скрипты загружаются по порядку с defer. Новый статический файл нужно добавить
-в `ASSETS` в `b4pn/web/webapp.py`. Файлы каталога через этот маршрут недоступны.
+в `ASSETS` в `b4pn/web/server.py`. Файлы каталога через этот маршрут недоступны.
 
 ### Проверка поставки и продолжение работы
 
@@ -137,7 +138,7 @@ Enter подтверждает, вправо пропускает, влево в
 сохраняя текущее состояние. Сессия поставки в копию не входит. Для переноса между
 компьютерами можно отдельно скачать и загрузить решения и настройки подбора.
 При импорте решений конфликты по умолчанию пропускаются. Веса хранятся в weights.json.
-Реализация этих операций находится в b4pn/web/workspace.py и static/tools.js.
+Реализация этих операций находится в b4pn/supply/session.py и static/session.js.
 
 ### Приоритеты подбора
 
@@ -167,9 +168,9 @@ Enter подтверждает, вправо пропускает, влево в
 
     python -m unittest -v
     python -m unittest tests.test_decoder
-    python check_web.py
+    python -m scripts.check_web
 
-Для сценария check_web.py нужны Node.js, Playwright и Microsoft Edge. Скрипт использует
+Для сценария scripts.check_web нужны Node.js, Playwright и Microsoft Edge. Скрипт использует
 временную копию базы и тестовую поставку. Сценарий привязан к конкретным PN
 контрольного каталога. Если рабочая база пуста, передайте подходящий снимок
 командой `check.cmd --quiet "C:\путь к снимку\components.json"`. Восстанавливать

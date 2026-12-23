@@ -1,27 +1,35 @@
 """Импорт эталонной выгрузки. Существующие характеристики не пересчитываются."""
-from b4pn.storage.data_paths import sibling
-
-from b4pn.paths import RESOURCE_ROOT
-from b4pn.knowledge import features
-
-from b4pn.excel_io import workbook
-
 
 import re
 from collections import Counter
 
-from b4pn.parsing import is_virtual
-from b4pn.components import classify
-from b4pn.storage.records import DB, read, write
+from b4pn.domain import is_virtual, knowledge
+from b4pn.domain.classification import classify
+from b4pn.excel_io import workbook
+from b4pn.knowledge.dictionary import config as load_knowledge
+from b4pn.paths import DB, sibling
+from b4pn.storage.catalog import aliases, write
+from b4pn.storage.json_io import read
 
 # При равном приоритете нескольких заголовков нельзя угадывать по значениям:
 # в выгрузках Odoo штрихкод часто совпадает с внутренним артикулом.
 HEADERS = {
-    "A": ({"внутреннийартикул", "внутреннийpn", "internalreference", "defaultcode"},
-          {"pn", "пн", "артикул", "partnumber", "кодтовара", "номеркомпонента"}),
-    "C": ({"название", "наименование", "name"},
-          {"productname", "наименованиетовара", "названиетовара", "наименованиекомпонента",
-           "названиекомпонента", "описание", "description"}),
+    "A": (
+        {"внутреннийартикул", "внутреннийpn", "internalreference", "defaultcode"},
+        {"pn", "пн", "артикул", "partnumber", "кодтовара", "номеркомпонента"},
+    ),
+    "C": (
+        {"название", "наименование", "name"},
+        {
+            "productname",
+            "наименованиетовара",
+            "названиетовара",
+            "наименованиекомпонента",
+            "названиекомпонента",
+            "описание",
+            "description",
+        },
+    ),
     "D": ({"категория", "категориятовара", "productcategory", "categid"},),
 }
 
@@ -39,8 +47,11 @@ def catalog_columns(row):
         return None
     for key in ("A", "C"):
         if len(columns[key]) != 1:
-            raise ValueError("Найдено несколько столбцов " + ("PN" if key == "A" else "названия") +
-                             ". Оставьте один подходящий заголовок.")
+            raise ValueError(
+                "Найдено несколько столбцов "
+                + ("PN" if key == "A" else "названия")
+                + ". Оставьте один подходящий заголовок."
+            )
     return {key: positions[0] for key, positions in columns.items() if len(positions) == 1}
 
 
@@ -59,28 +70,24 @@ def records(path, progress=None):
                 for index, data in rows:
                     if progress and index % 50 == 0:
                         progress(index, sheet.max_row, "Чтение базы")
-                    record = {key: str(data[pos]) for key, pos in columns.items()
-                              if pos < len(data) and data[pos] is not None}
+                    record = {
+                        key: str(data[pos])
+                        for key, pos in columns.items()
+                        if pos < len(data) and data[pos] is not None
+                    }
                     record["_row"] = index
                     yield record
                 return
-        raise ValueError("В первых 30 строках листов не найдены заголовки PN и названия. "
-                         "Например, «Внутренний артикул» и «Название».")
+        raise ValueError(
+            "В первых 30 строках листов не найдены заголовки PN и названия. "
+            "Например, «Внутренний артикул» и «Название»."
+        )
     finally:
         book.close()
 
 
-def aliases(path):
-    # На первом запуске JSON рядом с базой может ещё не существовать.
-    # Явно заданный локальный список (даже пустой) имеет приоритет.
-    file = sibling(path, "catalog_aliases.json")
-    if not file.exists():
-        file = RESOURCE_ROOT / "resources" / "catalog_aliases.json"
-    return read(file) or {}
-
-
 def collect(source, known=None, dictionary=None):
-    dictionary = dictionary or features.Dictionary(features.DEFAULTS)
+    dictionary = dictionary or knowledge.Dictionary(knowledge.DEFAULTS)
     selected, review = [], []
     for index, r in enumerate(source, 2):
         index = r.get("_row", index)
@@ -114,7 +121,9 @@ def backup_catalog(path):
 
 def update_catalog(source, path=DB, progress=None, confirmation=None):
     rows = records(source, progress)
-    from b4pn.storage.integrity import check, reference, save_json
+    from b4pn.catalog.integrity import check
+    from b4pn.storage.catalog import reference
+    from b4pn.storage.json_io import save_json
 
     approved = aliases(path)
     counts = Counter()
@@ -145,7 +154,7 @@ def update_catalog(source, path=DB, progress=None, confirmation=None):
     current = read(path)
     # Существующие характеристики меняются только через ручное подтверждение.
     known = {item["pn"]: item for item in (current or read(reference(path)))}
-    selected, review = collect(counted(), known, features.Dictionary(features.config(path)))
+    selected, review = collect(counted(), known, knowledge.Dictionary(load_knowledge(path)))
     if progress:
         progress(0, None, "Проверка целостности и запись базы")
     summary = check(path, current, selected, counts, confirmation)
@@ -154,7 +163,9 @@ def update_catalog(source, path=DB, progress=None, confirmation=None):
     write(selected, path)
     save_json(reference(path), selected)
     return dict(
-        **summary, count=len(selected), review=len(review),
+        **summary,
+        count=len(selected),
+        review=len(review),
         no_pn=sum("pn" not in item for item in review),
-        backup=backup.name if backup else ""
+        backup=backup.name if backup else "",
     )

@@ -3,13 +3,11 @@
 import json
 from collections import Counter
 
-from b4pn import parsing as pn
-from b4pn.storage import records
-from b4pn.excel_io import Alignment, PatternFill, load_workbook, text, workbook
-from b4pn.knowledge.mappings import load_mappings, remember
+from b4pn import domain as pn
+from b4pn.excel_io import Alignment, PatternFill, text, workbook
+from b4pn.knowledge.mappings import load_mappings
+from b4pn.paths import DB
 from b4pn.supply.matching import SupplyMatcher
-
-__all__ = ["load_mappings", "load_workbook", "match_file", "remember"]
 
 HEADERS = ("Подобранные PN", "Наименования из базы")
 NAMES = (
@@ -65,7 +63,6 @@ def write_result(sheet, row, first, name, hits, remembered):
     elif remembered:
         pn_cell.fill = PatternFill("solid", fgColor="FFFFFF00")
 
-
     for offset, field in enumerate(("pn", "name")):
         value = "\n".join(" ".join(x[field].splitlines()) for x in hits)
         if len(value) > 32767:
@@ -82,34 +79,37 @@ def write_result(sheet, row, first, name, hits, remembered):
 def match_file(
     source,
     target,
-    path=records.DB,
+    path=DB,
     column="",
     review=None,
     choices=None,
     virtual_only=False,
     mappings=None,
     ignored=None,
-    real_only=False, config=None, progress=None, report=False,
+    real_only=False,
+    config=None,
+    progress=None,
+    report=False,
 ):
     if mappings is None:
         mappings = load_mappings(path)
     matcher = SupplyMatcher(path, virtual_only, mappings, ignored, real_only, config)
     book = workbook(source)
     try:
-        layout=json.loads(column[4:]) if column.startswith("@pn:") else {}
+        layout = json.loads(column[4:]) if column.startswith("@pn:") else {}
         if layout:
-            sheet=book[layout["sheet"]]
-            header,col=layout["header"],layout["col"]
+            sheet = book[layout["sheet"]]
+            header, col = layout["header"], layout["col"]
             if any(text(c.value) in HEADERS for c in sheet[header]):
                 raise ValueError("В листе уже есть результаты")
         else:
             sheet, header, col = locate(book, column.strip())
         if report:
-            audit_row=2
-            audit=book.create_sheet("Отчёт о подборе")
-            audit.append(["Строка","Наименование","PN","Способ","Полнота, %","Предупреждение"])
+            audit_row = 2
+            audit = book.create_sheet("Отчёт о подборе")
+            audit.append(["Строка", "Наименование", "PN", "Способ", "Полнота, %", "Предупреждение"])
             if review is None:
-                review={}
+                review = {}
         first = sheet.max_column + 1
         stats = Counter(total=0, one=0, many=0, none=0, remembered=0)
         write_headers(sheet, header, first)
@@ -117,8 +117,8 @@ def match_file(
             if progress:
                 progress(row - header, sheet.max_row - header, "Подбор PN")
             name = text(sheet.cell(row, col).value)
-            parts=[text(sheet.cell(row,layout[k]).value) for k in ("model","maker") if layout.get(k)]
-            name=" ".join(filter(None,[name,*parts]))
+            parts = [text(sheet.cell(row, layout[k]).value) for k in ("model", "maker") if layout.get(k)]
+            name = " ".join(filter(None, [name, *parts]))
             if not name:
                 continue
             stats["total"] += 1
@@ -127,22 +127,40 @@ def match_file(
             status = write_result(sheet, row, first, name, hits, remembered)
             stats[status] += 1
             if review is not None and layout.get("qty"):
-                review[name].setdefault("quantity",{})[row]=text(sheet.cell(row,layout["qty"]).value)
+                review[name].setdefault("quantity", {})[row] = text(sheet.cell(row, layout["qty"]).value)
             if report:
-                g=review[name]
-                method=("Вручную" if name in (choices or {}) else "Из памяти" if remembered else
-                        "Предпочтительный" if g["preferred"] else {"one":"Автоматически","none":"Нет PN","many":"Несколько"}[status])
-                if status=="one" and not remembered and name not in (choices or {}):
-                    method=g["nameMatches"].get(hits[0]["pn"], method)
-                warning=g["warning"]
-                if remembered and ((virtual_only and not pn.is_virtual(g["saved"])) or (real_only and pn.is_virtual(g["saved"]))):
-                    warning+=" Вне фильтра PN"
-                audit.append([row,name,", ".join(x["pn"] for x in hits),method,
-                              g["scores"].get(hits[0]["pn"]) if len(hits)==1 else None,warning])
+                g = review[name]
+                method = (
+                    "Вручную"
+                    if name in (choices or {})
+                    else "Из памяти"
+                    if remembered
+                    else "Предпочтительный"
+                    if g["preferred"]
+                    else {"one": "Автоматически", "none": "Нет PN", "many": "Несколько"}[status]
+                )
+                if status == "one" and not remembered and name not in (choices or {}):
+                    method = g["nameMatches"].get(hits[0]["pn"], method)
+                warning = g["warning"]
+                if remembered and (
+                    (virtual_only and not pn.is_virtual(g["saved"]))
+                    or (real_only and pn.is_virtual(g["saved"]))
+                ):
+                    warning += " Вне фильтра PN"
+                audit.append(
+                    [
+                        row,
+                        name,
+                        ", ".join(x["pn"] for x in hits),
+                        method,
+                        g["scores"].get(hits[0]["pn"]) if len(hits) == 1 else None,
+                        warning,
+                    ]
+                )
                 for cell in audit[audit_row]:
-                    if cell.data_type=="f":
-                        cell.data_type="s"
-                audit_row+=1
+                    if cell.data_type == "f":
+                        cell.data_type = "s"
+                audit_row += 1
         if progress:
             progress(0, None, "Подготовка XLSX")
         book.save(target)

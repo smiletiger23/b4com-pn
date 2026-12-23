@@ -1,8 +1,9 @@
 """Чтение XLSX для импорта каталога и обработки поставок."""
 
 import sys
-from b4pn.paths import RESOURCE_ROOT
 from zipfile import ZipFile
+
+from b4pn.paths import RESOURCE_ROOT
 
 # Зависимости поставляются вместе с приложением, установка через pip не требуется.
 sys.path.insert(0, str(RESOURCE_ROOT / "xlsx_lib.zip"))

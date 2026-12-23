@@ -1,9 +1,10 @@
 """Проверки дешифратора без веб-сервера и рабочего каталога."""
+
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from b4pn.decoder import process
+from b4pn.storage.rules import process
 
 
 class DecoderTests(TestCase):
@@ -11,12 +12,18 @@ class DecoderTests(TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.file = Path(folder.name) / "rules.json"
-        self.rule = dict(manufacturer="Test", series="R", kind="Резистор",
-                         enabled=True, mode="lookup", entries={"001": {"resistance": "100"}})
+        self.rule = dict(
+            manufacturer="Test",
+            series="R",
+            kind="Резистор",
+            enabled=True,
+            mode="lookup",
+            entries={"001": {"resistance": "100"}},
+        )
         self.key = process(self.file, dict(op="save", rule=self.rule))["id"]
 
     def test_full_code(self):
-        result, = process(self.file, dict(op="search", input="Test 001"))
+        (result,) = process(self.file, dict(op="search", input="Test 001"))
         self.assertEqual(result["specs"]["resistance"], {"value": "100", "unit": "Ω"})
         for code in ("1", "0001", "001-A"):
             self.assertEqual(process(self.file, dict(op="search", input=code)), [])

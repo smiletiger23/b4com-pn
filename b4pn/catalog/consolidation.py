@@ -1,35 +1,42 @@
 """План сведения виртуальных PN. Каталог и приоритеты подбора не меняются."""
+
+import json
 from collections import defaultdict
 from hashlib import sha256
 from io import BytesIO
-import json
 
-from b4pn.knowledge import features
-from b4pn import parsing as pn
-from b4pn.storage import records
-from b4pn.storage.data_paths import sibling
-from b4pn.excel_io import Workbook, Alignment
-from b4pn.storage.integrity import save_json
+from b4pn import domain as pn
+from b4pn.domain import knowledge
+from b4pn.excel_io import Alignment, Workbook
+from b4pn.knowledge.dictionary import config as load_knowledge
+from b4pn.paths import sibling
+from b4pn.storage.json_io import read as read_json
+from b4pn.storage.json_io import save_json
 
 
 def exclusions(path):
-    return records.read(sibling(path, "duplicate_exclusions.json")) or {}
+    return read_json(sibling(path, "duplicate_exclusions.json")) or {}
 
 
 def groups(path):
-    from b4pn.components import PRIMARY
-    dictionary = features.Dictionary(features.config(path))
-    targets = records.read(sibling(path, "consolidation.json")) or {}
+    from b4pn.domain.schema import PRIMARY
+
+    dictionary = knowledge.Dictionary(load_knowledge(path))
+    targets = read_json(sibling(path, "consolidation.json")) or {}
     excluded = exclusions(path)
     buckets = defaultdict(list)
-    for row in records.read(path):
+    for row in read_json(path):
         if not pn.is_virtual(row["pn"]) or row["pn"] in excluded:
             continue
         specs = dictionary.enrich(pn.with_marking(row)).get("specs", {})
         kind = specs.get("kind")
-        if specs.get(PRIMARY.get(kind)) or (kind == pn.CONNECTOR and
-                specs.get("contact_mix") and specs.get("height") and specs.get("mounting_code")):
-            key = ("Характеристики", features.signature(specs))
+        if specs.get(PRIMARY.get(kind)) or (
+            kind == pn.CONNECTOR
+            and specs.get("contact_mix")
+            and specs.get("height")
+            and specs.get("mounting_code")
+        ):
+            key = ("Характеристики", knowledge.signature(specs))
         else:
             name = " ".join(row["name"].casefold().split())
             if not name:
@@ -46,8 +53,9 @@ def groups(path):
         target = targets.get(revision)
         if target not in {item[0] for item in items}:
             target = None
-        result.append(dict(key=revision, reason=key[0], kind=items[0][2] or "Без типа",
-                           items=items, target=target))
+        result.append(
+            dict(key=revision, reason=key[0], kind=items[0][2] or "Без типа", items=items, target=target)
+        )
     return sorted(result, key=lambda g: (-len(g["items"]), g["items"][0][0]))
 
 
@@ -75,7 +83,7 @@ def manage(path, data):
     if not group or group["target"] != data["previous"]:
         raise ValueError("Группа или выбор изменились. Обновите список.")
     file = sibling(path, "consolidation.json")
-    targets = records.read(file) or {}
+    targets = read_json(file) or {}
     code = data["code"]
     if code is None:
         targets.pop(group["key"], None)
@@ -89,7 +97,7 @@ def manage(path, data):
 
 def export(path, expected):
     chosen = [g for g in groups(path) if g["target"]]
-    if not chosen or expected != {g["key"]:g["target"] for g in chosen}:
+    if not chosen or expected != {g["key"]: g["target"] for g in chosen}:
         raise ValueError("Список решений изменился. Обновите вкладку перед выгрузкой.")
     book = Workbook()
     sheet = book.active

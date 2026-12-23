@@ -255,3 +255,59 @@ $('storageSave').onclick=async()=>{
   }catch(e){$('storageError').textContent=e.message}
   finally{$('storageSave').disabled=false}
 }
+
+async function storage(fn){
+  $('storageStatus').textContent='Обработка…'
+  try{await fn();$('storageStatus').textContent='Готово'}
+  catch(e){$('storageStatus').textContent=e.message}
+}
+async function backups(){
+  const names=await api({action:'backups'})
+  $('backups').replaceChildren(...names.map(name=>new Option(name.slice(0,19).replace('_',' '),name)))
+  $('restore').disabled=!names.length
+}
+$('backup').onclick=()=>storage(async()=>{await api({action:'backup'});await backups()})
+$('restore').onclick=()=>storage(async()=>{
+  if(!confirm('Заменить базу, решения и настройки выбранной копией? Текущее состояние сохранится в новой копии. Поставку потребуется обработать заново.'))return
+  await api({action:'restore',name:$('backups').value})
+  location.reload()
+})
+for(const action of ['export_db','export_memory','export_settings']){
+  $(action).onclick=()=>storage(async()=>{
+    const data=await api({action})
+    const link=document.createElement('a')
+    link.download=action+'.json'
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+  })
+}
+for(const action of ['import_settings','import_memory']){
+  $(action).onclick=()=>{
+    const file=$('transferFile')
+    file.value=''
+    file.onchange=()=>storage(async()=>{
+      const payload=JSON.parse(await file.files[0].text())
+      const box=$('conflicts')
+      box.replaceChildren()
+      if(action==='import_settings'){
+        if(!confirm('Заменить настройки подбора из файла?'))return
+        await api({action,payload});rulesData=await getRules();ruleCount();load();await backups()
+        return
+      }
+      const plan=await api({action,payload})
+      el(box,'p','Конфликтов — '+plan.conflicts.length+'. Отметьте решения для замены. Остальные конфликты будут пропущены.')
+      for(const c of plan.conflicts){
+        const label=el(box,'label',c.name+' · '+c.old.join(', ')+' → '+c.new,'check')
+        Object.assign(el(label,'input',''),{type:'checkbox',value:c.name})
+      }
+      el(box,'button','Добавить новые и заменить отмеченные','primary').onclick=()=>storage(async()=>{
+        const replace=[...box.querySelectorAll('input:checked')].map(i=>i.value)
+        await api({action,payload,replace})
+        box.replaceChildren();await loadMemory();await backups()
+      })
+    })
+    file.click()
+  }
+}
+backups().catch(e=>$('storageStatus').textContent=e.message)
