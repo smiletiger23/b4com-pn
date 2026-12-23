@@ -17,7 +17,7 @@ from b4pn.web import webapp
 class SharedStorageTest(unittest.TestCase):
     def test_two_clients_and_local_preferences(self):
         with TemporaryDirectory() as folder, ExitStack() as stack:
-            root = Path(folder)
+            root = Path(folder).resolve()  # Windows TEMP может содержать короткое имя 8.3.
             first, second = (prepare(root / name) for name in ("first", "second"))
             share = root / "share"
             share.mkdir()

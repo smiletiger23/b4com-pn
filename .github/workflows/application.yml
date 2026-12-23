@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Prepare Excel dependencies for the staging test
+        run: python -m zipfile -e xlsx_lib.zip .pack/excel
       - run: python -B -X utf8 -m unittest discover -s tests
       - name: Check JavaScript syntax
         shell: pwsh
