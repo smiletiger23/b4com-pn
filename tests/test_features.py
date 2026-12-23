@@ -3,11 +3,15 @@ import tempfile
 from pathlib import Path
 from io import BytesIO
 import json
-from excel_io import Workbook,load_workbook
-from data_paths import prepare,sibling
-from integrity import save_json
-import pn, features, webapp, workspace
-from matching import SupplyMatcher
+from b4pn.excel_io import Workbook,load_workbook
+from b4pn.storage.data_paths import prepare,sibling
+from b4pn.storage.integrity import save_json
+from b4pn import parsing as pn
+from b4pn.storage import records
+from b4pn.knowledge import features
+from b4pn.web import webapp
+from b4pn.web import workspace
+from b4pn.supply.matching import SupplyMatcher
 
 
 class Features(unittest.TestCase):
@@ -24,7 +28,7 @@ class Features(unittest.TestCase):
     def test_exact_names(self):
         name = "Генератор так. SWITECH QS3VH126QG8 2.3~3.6V QSOP16 RENESAS"
         self.assertIsNone(pn.quartz_kind(name))
-        rows = pn.read(self.path)
+        rows = records.read(self.path)
         rows[0]["name"] += " SMD"
         rows.append(dict(pn="245832", name=name))
         save_json(self.path, rows)
@@ -70,8 +74,8 @@ class Features(unittest.TestCase):
         self.assertEqual(review[name]["hits"], ["220003"])
 
     def test_cercap(self):
-        from import_catalog import collect
-        import reparse
+        from b4pn.catalog.import_catalog import collect
+        from b4pn.catalog import reparse
         name = "CERCAP 1210 100UF 6.3V X6S 20% КОНДЕНСАТОРЫ КЕРАМИЧЕСКИЕ"
         rows, errors = collect([{"A":"291834","C":name}])
         self.assertFalse(errors)
@@ -83,8 +87,8 @@ class Features(unittest.TestCase):
         self.assertEqual(SupplyMatcher(self.path,True,{}).candidates(name)[0][0]["pn"],"291834")
 
     def test_untrusted_candidates(self):
-        import reparse
-        from import_catalog import collect
+        from b4pn.catalog import reparse
+        from b4pn.catalog.import_catalog import collect
         names=["Кабель DAC 1m","CAGE CONN QSFP28 2X1P 90F","12PX2R P2.54 MALE SMD24"]
         for n in names:
             self.assertEqual(reparse.analyze({"name":n})[0],"unsupported")
@@ -96,7 +100,7 @@ class Features(unittest.TestCase):
         self.assertTrue((self.root/"data/knowledge/mappings.json").exists())
         save_json(self.root/"mappings.json",{"keep":1})
         prepare(self.root)
-        self.assertEqual(pn.read(sibling(self.path,"mappings.json")),{})
+        self.assertEqual(records.read(sibling(self.path,"mappings.json")),{})
         self.assertTrue((self.root/"mappings.json").exists())
         backup=workspace.backup(self.path)
         self.assertTrue((self.root/"data/backups"/backup).exists())
@@ -105,7 +109,7 @@ class Features(unittest.TestCase):
     def test_manual_overlay(self):
         baseline=self.path.read_bytes()
         reference=self.path.with_suffix(".reference.json")
-        save_json(reference,pn.read(self.path))
+        save_json(reference,records.read(self.path))
         before=reference.read_bytes()
         features.manage(self.path,dict(action="correct",code="240001",kind="Резистор",
                         values=dict(resistance="4700",package="0402"),note="Тест"))

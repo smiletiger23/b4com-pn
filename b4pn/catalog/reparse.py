@@ -1,17 +1,18 @@
 """Предпросмотр и выборочное применение результатов разбора."""
-from data_paths import sibling
+from b4pn.storage.data_paths import sibling
 
 from functools import lru_cache
 import hashlib
 import json
 
-import pn
-from import_catalog import backup_catalog
-from integrity import index, reference, save_json
+from b4pn import parsing as pn
+from b4pn.storage import records
+from b4pn.catalog.import_catalog import backup_catalog
+from b4pn.storage.integrity import index, reference, save_json
 
 
-import features
-from import_catalog import classify
+from b4pn.knowledge import features
+from b4pn.catalog.import_catalog import classify
 
 
 def analyze(item, dictionary=None):
@@ -24,7 +25,7 @@ def _snapshot(path, version, review_version, dictionaries):
     dictionary=features.Dictionary(features.config(path))
     # Версии файлов входят в ключ кеша. Поиск и перелистывание не запускают парсер.
     groups = {key: [] for key in ("total", "parsed", "partial", "possible", "unsupported", "errors", "empty", "missing")}
-    for item in pn.read(path):
+    for item in records.read(path):
         group, reason, specs = analyze(item, dictionary)
         saved = item.get("specs", {})
         if group in ("parsed", "partial") and specs != saved:
@@ -37,7 +38,7 @@ def _snapshot(path, version, review_version, dictionaries):
         if not saved:
             groups["empty"].append(row)
     if version is not None:
-        for entry in pn.read(sibling(path, "review.json")):
+        for entry in records.read(sibling(path, "review.json")):
             if entry.get("reason") == "Нет PN":
                 groups["missing"].append(dict(pn="", row=entry["row"], name=entry["name"],
                     reason="Нет PN в последней выгрузке", specs={}, saved={}))
@@ -64,10 +65,10 @@ def diagnostics(path, group="errors", query="", page=0):
 
 
 def plan(path):
-    rows = pn.read(path)
+    rows = records.read(path)
     if not rows:
         raise ValueError("Сначала загрузите базу из Excel.")
-    if index(rows) != index(pn.read(reference(path))):
+    if index(rows) != index(records.read(reference(path))):
         raise ValueError("База отличается от контрольной копии. Проверьте целостность.")
     dictionary=features.Dictionary(features.config(path))
     changes = []
@@ -113,7 +114,7 @@ def apply(path, token, codes):
     except OSError:
         backup.replace(path)
         raise
-    from features import log
+    from b4pn.knowledge.features import log
     log(path,"Повторный разбор",codes=sorted(selected),backup=backup.name,
         changes=[x for x in preview["changes"] if x["pn"] in selected])
     return {"updated": len(selected), "backup": backup.name}

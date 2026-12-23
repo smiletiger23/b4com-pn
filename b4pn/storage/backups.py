@@ -4,9 +4,9 @@ import os
 import re
 from datetime import datetime
 
-import pn
-from data_paths import FILES, LOCAL_CATALOG, backup_dir, sibling
-from integrity import index, reference, save_json
+from b4pn.storage import records
+from b4pn.storage.data_paths import FILES, LOCAL_CATALOG, backup_dir, sibling
+from b4pn.storage.integrity import index, reference, save_json
 
 SNAPSHOT = re.compile(r"\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_\d{6}\.json")
 
@@ -34,7 +34,7 @@ def backup(path):
     folder = backup_dir(path)
     folder.mkdir(exist_ok=True)
     name = datetime.now().strftime("%Y-%m-%d_%H-%M-%S_%f.json")
-    data = {file.name: pn.read(file) for file in files(path) if file.exists()}
+    data = {file.name: records.read(file) for file in files(path) if file.exists()}
     review = sibling(path, "review.json")
     if review.exists():
         data["_updated"] = review.stat().st_mtime_ns
@@ -56,7 +56,7 @@ def restore(path, name):
     if name not in list_backups(path):
         raise ValueError("Некорректная копия.")
     folder = backup_dir(path)
-    data = pn.read(folder / name)
+    data = records.read(folder / name)
     if not isinstance(data, dict) or not data.get(path.name):
         raise ValueError("В копии отсутствует каталог.")
     # У старых снимков мог отсутствовать контрольный файл.
@@ -67,6 +67,6 @@ def restore(path, name):
     try:
         _apply(path, data)
     except (OSError, ValueError, TypeError, OverflowError):
-        _apply(path, pn.read(folder / before))
+        _apply(path, records.read(folder / before))
         raise
     return before

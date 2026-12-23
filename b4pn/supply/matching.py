@@ -1,14 +1,15 @@
 """Правила подбора PN для одной поставки без привязки к формату таблицы."""
-from data_paths import sibling
+from b4pn.storage.data_paths import sibling
 
 import re
 from collections import defaultdict
 
-import pn
-import features
-from mappings import normalized, memory_index, conflict
+from b4pn import parsing as pn
+from b4pn.storage import records
+from b4pn.knowledge import features
+from b4pn.knowledge.mappings import normalized, memory_index, conflict
 
-from import_catalog import PRIMARY, supported, aliases, parse_status
+from b4pn.catalog.import_catalog import PRIMARY, supported, aliases, parse_status
 
 
 # Набор критериев определяется типом, а не всеми единицами общего парсера.
@@ -48,10 +49,10 @@ def normalize_rules(rules):
 
 def settings(path, changes=None, minimum=None):
     """В старых файлах нет общего порога, только правила для отдельных типов."""
-    from integrity import save_json
+    from b4pn.storage.integrity import save_json
 
     file = sibling(path, "matching.json")
-    stored = pn.read(file) if file.exists() else {}
+    stored = records.read(file) if file.exists() else {}
     if not isinstance(stored, dict):
         raise ValueError("Некорректный формат matching.json.")
     previous = stored.pop("min_similarity", pn.DEFAULT_SIMILARITY)
@@ -95,9 +96,9 @@ def key(specs):
 
 
 def weights(path, changes=None, validate_only=False):
-    from integrity import save_json
+    from b4pn.storage.integrity import save_json
     file = sibling(path, "weights.json")
-    raw = changes if changes is not None else pn.read(file) if file.exists() else {}
+    raw = changes if changes is not None else records.read(file) if file.exists() else {}
     defaults = dict(resistance=35, package=25, tolerance=15, power=10, tcr=10, maker=5)
     result = {}
     for kind, fields in FIELDS.items():
@@ -156,7 +157,7 @@ class SupplyMatcher:
         self.virtual_only = virtual_only
         self.mappings = mappings
         index = defaultdict(list)
-        catalog = {x["pn"]: self.dictionary.enrich(pn.with_marking(x)) for x in pn.read(path)}
+        catalog = {x["pn"]: self.dictionary.enrich(pn.with_marking(x)) for x in records.read(path)}
         known = {x["name"].strip() for x in catalog.values() if x.get("specs")}
         exact = defaultdict(list)
         # Старые сессии использовали поиск по названию только для неполных карточек.

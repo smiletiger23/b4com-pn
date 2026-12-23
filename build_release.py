@@ -10,9 +10,20 @@ import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from release_data import BUNDLED_RULES, read_bundle
+from b4pn.storage.release_data import BUNDLED_RULES, read_bundle
 
 ROOT = Path(__file__).resolve().parent
+
+
+def stage_sources(source, version):
+    """Собрать исходники без рабочих данных и результатов прошлых сборок."""
+    source.mkdir()
+    for file in ("webapp.py", "B4COM-PN.spec", "index.html"):
+        shutil.copy2(ROOT / file, source / file)
+    for folder in ("b4pn", "static", "resources", "mpn_decoder", ".pack/excel"):
+        shutil.copytree(ROOT / folder, source / folder,
+                        ignore=shutil.ignore_patterns("__pycache__"))
+    (source / "app_version.py").write_text(f'VERSION = "{version}"\n', encoding="utf-8")
 
 
 def build_release(version, rules):
@@ -28,15 +39,7 @@ def build_release(version, rules):
     with TemporaryDirectory(prefix=".build-", dir=dist) as directory:
         staging = Path(directory)
         source = staging / "source"
-        source.mkdir()
-        for file in ROOT.glob("*.py"):
-            shutil.copy2(file, source / file.name)
-        for file in ("B4COM-PN.spec", "index.html"):
-            shutil.copy2(ROOT / file, source / file)
-        for folder in ("static", "resources", "mpn_decoder", ".pack/excel"):
-            shutil.copytree(ROOT / folder, source / folder,
-                            ignore=shutil.ignore_patterns("__pycache__"))
-        (source / "app_version.py").write_text(f'VERSION = "{version}"\n', encoding="utf-8")
+        stage_sources(source, version)
 
         package = staging / name
         subprocess.run(

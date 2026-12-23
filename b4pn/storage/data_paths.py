@@ -1,11 +1,13 @@
 """Структура данных приложения. Явно переданные сторонние базы сохраняют свой формат."""
 from pathlib import Path
+from b4pn.paths import RESOURCE_ROOT
 import sys
 from contextvars import ContextVar
 
 LOCAL_CATALOG = ContextVar("local_catalog", default=None)
 
-ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
+ROOT = (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
+        else RESOURCE_ROOT)
 GROUPS = {
     "catalog": "components components.reference catalog_aliases review",
     "knowledge": "mappings preferred_pn manufacturers shortcuts knowledge corrections recognition consolidation duplicate_exclusions",

@@ -1,20 +1,20 @@
 """Операции с локальными снимками и перенос пользовательских данных."""
-from data_paths import sibling
+from b4pn.storage.data_paths import sibling
 
-from backups import backup, list_backups, restore
+from b4pn.storage.backups import backup, list_backups, restore
 from datetime import datetime
 from collections import Counter
 from base64 import b64encode, b64decode
 
-import pn
-from integrity import save_json, index
-from mappings import load_mappings, normalized
-from matching import weights, settings, normalize_rules
+from b4pn.storage import records
+from b4pn.storage.integrity import save_json, index
+from b4pn.knowledge.mappings import load_mappings, normalized
+from b4pn.supply.matching import weights, settings, normalize_rules
 
 
 def local(path, name, default=None):
     file = sibling(path, name + ".json")
-    return pn.read(file) if file.exists() else default
+    return records.read(file) if file.exists() else default
 
 
 def snapshot(path, job, filename, result):
@@ -91,7 +91,7 @@ def transfer(path, data):
     if action == "restore":
         return {"before": restore(path, data["name"])}
     if action == "export_db":
-        return pn.read(path)
+        return records.read(path)
     if action == "export_memory":
         return load_mappings(path)
     if action == "export_settings":
@@ -106,19 +106,19 @@ def transfer(path, data):
         if type(raw["minimum"]) != int or not 0 <= raw["minimum"] <= 100 or not isinstance(raw["weights"], dict):
             raise ValueError("Некорректные настройки.")
         weights(path, raw["weights"], validate_only=True)
-        from features import preference_policy
+        from b4pn.knowledge.features import preference_policy
         policy = preference_policy(raw["preference_policy"]) if "preference_policy" in raw else None
         backup(path)
         if policy is not None:
             save_json(sibling(path,"preference_policy.json"),policy)
         if "required" in raw:
-            from features import manage
+            from b4pn.knowledge.features import manage
             manage(path,dict(action="dictionary",required=raw["required"]))
         weights(path, raw["weights"])
         settings(path, rules, raw["minimum"])
         return {}
     entries = load_mappings(path)
-    codes = set(index(pn.read(path)))
+    codes = set(index(records.read(path)))
     conflicts = []
     by_key = {}
     for k in entries:

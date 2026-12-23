@@ -5,9 +5,9 @@ import unittest
 from urllib.request import Request, urlopen
 from threading import Thread
 
-from data_paths import prepare
-from release_data import BUNDLED_RULES, merge_rules
-import webapp
+from b4pn.storage.data_paths import prepare
+from b4pn.storage.release_data import BUNDLED_RULES, merge_rules
+from b4pn.web import webapp
 
 
 def rule(series, value="100"):

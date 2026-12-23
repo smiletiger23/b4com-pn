@@ -1,11 +1,11 @@
 """Чтение XLSX для импорта каталога и обработки поставок."""
 
 import sys
-from pathlib import Path
+from b4pn.paths import RESOURCE_ROOT
 from zipfile import ZipFile
 
 # Зависимости поставляются вместе с приложением, установка через pip не требуется.
-sys.path.insert(0, str(Path(__file__).with_name("xlsx_lib.zip")))
+sys.path.insert(0, str(RESOURCE_ROOT / "xlsx_lib.zip"))
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 

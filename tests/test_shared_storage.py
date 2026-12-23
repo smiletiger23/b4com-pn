@@ -8,10 +8,10 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import unittest
 
-from data_paths import prepare, sibling
-from integrity import save_json
-import shared_storage
-import webapp
+from b4pn.storage.data_paths import prepare, sibling
+from b4pn.storage.integrity import save_json
+from b4pn.storage import shared_storage
+from b4pn.web import webapp
 
 
 class SharedStorageTest(unittest.TestCase):
