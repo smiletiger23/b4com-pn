@@ -34,8 +34,9 @@ def build_release(version):
             shutil.copy2(file, source / file.name)
         for file in ("B4COM-PN.spec", "index.html"):
             shutil.copy2(ROOT / file, source / file)
-        for folder in ("static", "resources", ".pack/excel"):
-            shutil.copytree(ROOT / folder, source / folder)
+        for folder in ("static", "resources", "mpn_decoder", ".pack/excel"):
+            shutil.copytree(ROOT / folder, source / folder,
+                            ignore=shutil.ignore_patterns("__pycache__"))
         (source / "app_version.py").write_text(f'VERSION = "{version}"\n', encoding="utf-8")
 
         package = staging / name
@@ -76,10 +77,10 @@ def build_release(version):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("version", help="Версия выпуска, например 2.3 или 2.3.1")
+    parser.add_argument("version", help="Версия выпуска, например 2.2.1")
     version = parser.parse_args().version
-    if not re.fullmatch(r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){1,3}", version):
-        parser.error("Укажите версию из 2–4 чисел через точку.")
+    if not re.fullmatch(r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}", version):
+        parser.error("Укажите версию из трёх чисел через точку, например 2.2.1.")
     if any(int(part) > 65535 for part in version.split(".")):
         parser.error("Каждая часть версии должна быть не больше 65535.")
     try:
