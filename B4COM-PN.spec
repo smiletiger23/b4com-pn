@@ -32,7 +32,7 @@ a = Analysis(
     pathex=['.pack/excel'],
     binaries=[],
     datas=[('index.html', '.'), ('static', 'static'),
-           ('mpn_decoder/panel.html', 'mpn_decoder'), ('mpn_decoder/editor.js', 'mpn_decoder'), ('resources/catalog_aliases.json', 'resources')],
+           ('resources/decoder_panel.html', 'resources'), ('resources/catalog_aliases.json', 'resources')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

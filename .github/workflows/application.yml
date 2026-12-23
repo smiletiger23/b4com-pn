@@ -1,0 +1,29 @@
+name: Application tests
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python -B -X utf8 -m unittest discover -s tests
+      - name: Check JavaScript syntax
+        shell: pwsh
+        run: |
+          Get-ChildItem static/*.js, tests/*.cjs | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }

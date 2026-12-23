@@ -130,7 +130,7 @@ def manage(path, data):
 
 def dictionaries(path, data, cfg):
     """Сначала проверяем все словари, затем записываем изменения."""
-    from b4pn.supply.matching import FIELDS
+    from b4pn.components import FIELDS
     for key in DICTIONARIES:
         if key not in data:
             continue
@@ -198,7 +198,7 @@ def prefer(path, data, cfg, rows):
 
 
 def analytics(cfg, rows):
-    from b4pn.supply.matching import FIELDS, PRIMARY
+    from b4pn.components import FIELDS, PRIMARY
     groups=defaultdict(list)
     stats=defaultdict(Counter)
     for row in rows:
@@ -226,8 +226,8 @@ def analytics(cfg, rows):
 
 def correction(path,data,cfg):
     """Полный снимок ручной карточки. Исходная строка и PN неизменяемы."""
-    from b4pn.supply.matching import FIELDS
-    from b4pn.catalog.import_catalog import classify
+    from b4pn.components import FIELDS
+    from b4pn.components import classify
     import secrets
     entries=cfg["corrections"]
     if data["action"]=="corrections":

@@ -6,7 +6,7 @@ from io import BytesIO
 from b4pn.knowledge import features
 from b4pn.supply.batch import match_file
 from b4pn.knowledge.mappings import catalog_names, load_mappings
-from b4pn.supply.matching import preferences, settings, weights
+from b4pn.comparison import preferences, settings, weights
 
 
 @dataclass

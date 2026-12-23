@@ -17,7 +17,7 @@ def exclusions(path):
 
 
 def groups(path):
-    from b4pn.supply.matching import PRIMARY
+    from b4pn.components import PRIMARY
     dictionary = features.Dictionary(features.config(path))
     targets = records.read(sibling(path, "consolidation.json")) or {}
     excluded = exclusions(path)

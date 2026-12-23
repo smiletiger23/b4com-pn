@@ -3,8 +3,9 @@ from functools import partial
 
 from b4pn.storage.data_paths import sibling
 from b4pn.knowledge.features import Dictionary, config
-from b4pn.supply.matching import FIELDS, PRIMARY, fits, preferences
-import mpn_decoder
+from b4pn.components import FIELDS, PRIMARY
+from b4pn.comparison import fits, preferences
+from b4pn import decoder
 from b4pn import parsing as pn
 from b4pn.storage import records
 
@@ -40,6 +41,6 @@ def candidates(path, specs, mode):
 
 
 def process(path, data):
-    return mpn_decoder.process(
+    return decoder.process(
         sibling(path, "decoders.json"), data, match_candidates=partial(candidates, path)
     )

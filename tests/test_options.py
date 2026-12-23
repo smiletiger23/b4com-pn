@@ -7,7 +7,8 @@ from b4pn import parsing as pn
 from b4pn.storage import records
 from b4pn.web import webapp
 from b4pn.excel_io import Workbook, load_workbook
-from b4pn.supply.matching import SupplyMatcher, preferences
+from b4pn.supply.matching import SupplyMatcher
+from b4pn.comparison import preferences
 
 
 class MatchingOptions(TestCase):
@@ -234,7 +235,7 @@ class MatchingOptions(TestCase):
                 self.assertEqual("".join(p[side] for p in parts if p[2]), changed)
 
     def test_minimum_similarity(self):
-        from b4pn.supply.matching import settings
+        from b4pn.comparison import settings
         records.write([pn.parse("240001 Микросхема TPS2065DBVT")], self.db)
         name = "TPS9876XYZ"
         self.assertEqual(settings(self.db)[1], 10)

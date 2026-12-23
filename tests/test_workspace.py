@@ -13,7 +13,8 @@ from b4pn.web import workspace
 from b4pn.excel_io import Workbook, load_workbook
 from b4pn.storage.integrity import save_json, reference
 from b4pn.knowledge.mappings import remember, load_mappings, normalized
-from b4pn.supply.matching import explain, settings, weights
+from b4pn.supply.matching import explain
+from b4pn.comparison import settings, weights
 
 
 class WorkspaceTests(unittest.TestCase):

@@ -9,7 +9,7 @@ from base64 import b64encode, b64decode
 from b4pn.storage import records
 from b4pn.storage.integrity import save_json, index
 from b4pn.knowledge.mappings import load_mappings, normalized
-from b4pn.supply.matching import weights, settings, normalize_rules
+from b4pn.comparison import weights, settings, normalize_rules
 
 
 def local(path, name, default=None):

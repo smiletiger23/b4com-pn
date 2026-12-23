@@ -21,7 +21,6 @@ from b4pn.storage import records
 from b4pn.storage.data_paths import prepare
 from b4pn.web import workspace
 from b4pn.storage import shared_storage
-from mpn_decoder.web import ASSETS as MPN_ASSETS, panel as mpn_panel
 from b4pn.storage.release_data import BUNDLED_RULES, merge_rules
 from b4pn.catalog import consolidation
 from b4pn.storage.integrity import ImportWarning
@@ -33,10 +32,10 @@ from b4pn.knowledge.mappings import load_mappings, remember
 PAGE = RESOURCE_ROOT / "index.html"
 # Отдаём только перечисленные файлы. В каталоге проекта также лежат рабочие JSON.
 ASSETS = {"/": (PAGE, "text/html"), "/static/icon.ico": (PAGE.parent / "static/icon.ico", "image/x-icon")}
-for asset in ("app.css", "catalog.js", "supply.js", "database.js", "decisions.js", "settings.js", "tools.js", "review.js","knowledge.js","consolidation.js"):
+for asset in ("app.css", "decoders.js", "catalog.js", "supply.js", "database.js", "decisions.js", "settings.js", "tools.js", "review.js","knowledge.js","consolidation.js"):
     mime = "text/css" if asset.endswith(".css") else "text/javascript"
     ASSETS["/static/" + asset] = (PAGE.parent / "static" / asset, mime)
-ASSETS["/static/decoders.js"] = (MPN_ASSETS / "editor.js", "text/javascript")
+DECODER_PANEL = RESOURCE_ROOT / "resources" / "decoder_panel.html"
 LOCK = threading.Lock()
 
 
@@ -112,7 +111,7 @@ class Handler(BaseHTTPRequestHandler):
             file, mime = ASSETS[self.path]
             body = file.read_bytes()
             if file == PAGE:
-                body = body.replace(b"<!-- MPN_DECODER_PANEL -->", mpn_panel().encode("utf-8"))
+                body = body.replace(b"<!-- MPN_DECODER_PANEL -->", DECODER_PANEL.read_bytes())
             if file == PAGE:
                 body = body.replace(b"{{version}}", VERSION.encode())
                 try:

@@ -8,7 +8,8 @@ from b4pn.knowledge import features
 from b4pn.catalog import reparse
 from b4pn.catalog.catalog import search_page
 from b4pn.storage.data_paths import sibling
-from b4pn.supply.matching import FIELDS, settings, weights
+from b4pn.components import FIELDS
+from b4pn.comparison import settings, weights
 from b4pn.knowledge.mappings import manage
 
 

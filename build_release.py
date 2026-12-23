@@ -20,7 +20,7 @@ def stage_sources(source, version):
     source.mkdir()
     for file in ("webapp.py", "B4COM-PN.spec", "index.html"):
         shutil.copy2(ROOT / file, source / file)
-    for folder in ("b4pn", "static", "resources", "mpn_decoder", ".pack/excel"):
+    for folder in ("b4pn", "static", "resources", ".pack/excel"):
         shutil.copytree(ROOT / folder, source / folder,
                         ignore=shutil.ignore_patterns("__pycache__"))
     (source / "app_version.py").write_text(f'VERSION = "{version}"\n', encoding="utf-8")

@@ -8,7 +8,8 @@ from b4pn.storage import records
 from b4pn.knowledge.features import has_correction
 from b4pn.storage.data_paths import sibling
 from b4pn.catalog.import_catalog import aliases
-from b4pn.supply.matching import FIELDS, settings
+from b4pn.components import FIELDS
+from b4pn.comparison import settings
 
 LIMIT = 40
 

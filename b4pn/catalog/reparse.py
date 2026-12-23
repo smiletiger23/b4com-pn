@@ -12,7 +12,7 @@ from b4pn.storage.integrity import index, reference, save_json
 
 
 from b4pn.knowledge import features
-from b4pn.catalog.import_catalog import classify
+from b4pn.components import classify
 
 
 def analyze(item, dictionary=None):

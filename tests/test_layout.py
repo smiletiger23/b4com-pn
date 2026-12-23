@@ -8,7 +8,7 @@ import unittest
 
 from b4pn.paths import RESOURCE_ROOT
 from b4pn.storage.data_paths import ROOT
-from b4pn.web.webapp import ASSETS
+from b4pn.web.webapp import ASSETS, DECODER_PANEL
 from build_release import stage_sources
 
 
@@ -16,6 +16,7 @@ class LayoutTests(unittest.TestCase):
     def test_resource_paths(self):
         self.assertEqual(ROOT, Path(__file__).resolve().parents[1])
         self.assertEqual(RESOURCE_ROOT, ROOT)
+        self.assertTrue(DECODER_PANEL.is_file())
         for file, _ in ASSETS.values():
             self.assertTrue(file.is_file(), file)
         for name in ("resources/catalog_aliases.json", "xlsx_lib.zip"):
@@ -38,6 +39,15 @@ class LayoutTests(unittest.TestCase):
                     continue
                 for name in names:
                     self.assertFalse(name.startswith("b4pn.web"), (path, name))
+                    area = path.relative_to(package).parts[0]
+                    if area in ("knowledge", "catalog"):
+                        self.assertFalse(name.startswith("b4pn.supply"), (path, name))
+                    if area == "knowledge":
+                        self.assertFalse(name.startswith("b4pn.catalog"), (path, name))
+                    if area == "decoder":
+                        if isinstance(node, ast.ImportFrom) and node.level == 1:
+                            continue
+                        self.assertIn(name.split(".")[0], sys.stdlib_module_names)
                     if path.name == "parsing.py":
                         self.assertIn(name.split(".")[0], sys.stdlib_module_names)
 
@@ -52,7 +62,8 @@ class LayoutTests(unittest.TestCase):
 import sys
 sys.path[:0] = ['.', '.pack/excel']
 import webapp
-from b4pn.web.webapp import ASSETS, VERSION
+from b4pn.web.webapp import ASSETS, DECODER_PANEL, VERSION
+assert DECODER_PANEL.is_file()
 assert VERSION == '1.2.3'
 assert all(path.is_file() for path, _ in ASSETS.values())
 """], cwd=source, check=True)

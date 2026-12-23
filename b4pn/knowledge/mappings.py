@@ -24,7 +24,7 @@ def memory_index(entries):
 
 
 def conflict(name, item):
-    from b4pn.supply.matching import query_specs, FIELDS
+    from b4pn.components import query_specs, FIELDS
     if not item:
         return "PN отсутствует"
     try:
