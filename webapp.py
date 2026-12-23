@@ -23,6 +23,7 @@ import workspace
 import shared_storage
 import decoders
 from mpn_decoder.web import ASSETS as MPN_ASSETS, panel as mpn_panel
+from release_data import BUNDLED_RULES, merge_rules
 import consolidation
 from integrity import ImportWarning
 import features
@@ -363,6 +364,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json({"error": str(e)}, status=400)
 
     def catalog_api(self, data, action, path):
+        if action == "decoders" and self.server.local_path:
+            root = self.server.local_path.parents[2]
+            merge_rules(root / BUNDLED_RULES, sibling(path, "decoders.json"))
         if action in ("progress", "resume"):
             result = workspace.session_api(self.server, data, start_supply)
         elif action == "explain":
