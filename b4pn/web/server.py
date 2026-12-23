@@ -14,7 +14,7 @@ from zipfile import BadZipFile
 
 from app_version import VERSION
 from b4pn.catalog import consolidation
-from b4pn.catalog.import_catalog import update_catalog
+from b4pn.catalog.importer import update_catalog
 from b4pn.catalog.integrity import ImportWarning
 from b4pn.knowledge import service
 from b4pn.knowledge.mappings import load_mappings, remember
@@ -36,7 +36,7 @@ for asset in (
     "catalog.js",
     "supply.js",
     "database.js",
-    "decisions.js",
+    "mappings.js",
     "settings.js",
     "app.js",
     "session.js",

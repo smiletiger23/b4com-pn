@@ -16,7 +16,7 @@ from b4pn.web import server as webapp
 from b4pn.web import transfer as exchange
 
 
-class Features(unittest.TestCase):
+class KnowledgeTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -81,7 +81,7 @@ class Features(unittest.TestCase):
 
     def test_cercap(self):
         from b4pn.catalog import reparse
-        from b4pn.catalog.import_catalog import collect
+        from b4pn.catalog.importer import collect
 
         name = "CERCAP 1210 100UF 6.3V X6S 20% КОНДЕНСАТОРЫ КЕРАМИЧЕСКИЕ"
         rows, errors = collect([{"A": "291834", "C": name}])
@@ -95,7 +95,7 @@ class Features(unittest.TestCase):
 
     def test_untrusted_candidates(self):
         from b4pn.catalog import reparse
-        from b4pn.catalog.import_catalog import collect
+        from b4pn.catalog.importer import collect
 
         names = ["Кабель DAC 1m", "CAGE CONN QSFP28 2X1P 90F", "12PX2R P2.54 MALE SMD24"]
         for n in names:
