@@ -4,6 +4,11 @@ const mpnOpen = (() => {
   const methods={yageo_rc_value:'Номинал Yageo RC (56R, 4K7, 10K)',literal:'Константа',dictionary:'Словарь',samsung_cl_tolerance:'Допуск Samsung CL (F зависит от ёмкости)',text:'Прямое чтение',
     number:'Число × коэффициент',digits_multiplier:'Цифры и степень десяти',
     decimal:'Буквенная точка (4R7)',ignore:'Пропустить'}
+  const formatValue = typeof displayValue === 'function' ? displayValue : value => {
+    if(value == null)return '—'
+    return typeof value === 'object' ? value.value+' '+value.unit : value
+  }
+  const pnMode = $('pnMode')
   const request=(op,params={})=>api({action:'decoders',op,...params})
   function error(message){
     $('mpnError').textContent=message
@@ -334,7 +339,7 @@ const mpnOpen = (() => {
     const detail=el(card,'p','')
     result.parts.forEach(part=>{
       const name=part.field?label(part.field):methods[part.type]
-      const value=part.error|| (part.field?displayValue(result.specs[part.field]):part.raw)
+      const value=part.error|| (part.field?formatValue(result.specs[part.field]):part.raw)
       const b=btn(strip,'',()=>{
         for(const sibling of strip.children)sibling.classList.toggle('selected',sibling===b)
         detail.textContent=(part.raw||result.code)+' → '+name+' · '+value
@@ -372,7 +377,7 @@ const mpnOpen = (() => {
       render(card,r)
       const bar=el(card,'div','','line')
       const matches=el(card,'div','')
-      btn(bar,'Подобрать PN',async()=>{
+      if(pnMode)btn(bar,'Подобрать PN',async()=>{
         const rows=await request('match',{id:r.id,revision:rule.revision,code:r.code,mode:$('mpnMode').value})
         matches.replaceChildren()
         el(matches,'p','Подходящих PN — '+rows.length)
@@ -381,8 +386,10 @@ const mpnOpen = (() => {
       btn(bar,'Открыть правило',()=>openRule(rule,r.id))
     }
   })
-  $('mpnMode').replaceChildren(...Array.from($('pnMode').options,o=>new Option(o.text,o.value)))
-  $('mpnMode').value=$('pnMode').value
+  if(pnMode){
+    $('mpnMode').replaceChildren(...Array.from(pnMode.options,o=>new Option(o.text,o.value)))
+    $('mpnMode').value=pnMode.value
+  }else $('mpnMode').hidden=true
   for(const b of $('mpnNav').children)b.onclick=()=>view(b.dataset.view)
   $('mpnRefresh').onclick=run(refresh)
   $('mpnFilter').oninput=library

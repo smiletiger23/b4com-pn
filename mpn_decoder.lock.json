@@ -1,0 +1,16 @@
+{
+  "tag": "mpn-decoder-v0.1.0",
+  "archive": "mpn-decoder-0.1.0.zip",
+  "archive_sha256": "635243d2d0b8ea1f6d6133f5c0607231b36f5ab6d9375b1e56dacd904fa263b4",
+  "files": {
+    "mpn_decoder/__init__.py": "ef3bc60289c7004c15f799aeb1f83423a3e421d006f394c819a5e45003275c71",
+    "mpn_decoder/__main__.py": "c0bf81293355493bc1430c35ad0abe5ba48b29b85f567bac3e74ab76f3a571b9",
+    "mpn_decoder/core.py": "635eddb734588556a0ac5e6bcf8781c33d2c6c73c3d50f69b0d3b41790ecc12c",
+    "mpn_decoder/editor.js": "92c3324ed8c25ed39a86c89752db032207e42992849d1188be61eef7b34b40fe",
+    "mpn_decoder/library.py": "0133b7415bdb316eb7e7c6b8ad44f6df44093d2f200ab53420ffa715bfc6f888",
+    "mpn_decoder/panel.html": "906a5ce8968854caa06102ea8f4ed985e59400d3ab3b4c0fe1ea8e3c2a9a81a8",
+    "mpn_decoder/schema.py": "74c2f9fc4dbc2086284d3bb06f118158aa7b2668933c665d0bfb194a7c25a166",
+    "mpn_decoder/standalone.html": "80613f846d85228991a637f9c1f0b1c3a89395e454864d93835a08e352da9e43",
+    "mpn_decoder/web.py": "cd600d2c764619a384626251b08c6a794b0474a4a51832ab77e48f5b4bd2b18b"
+  }
+}
