@@ -22,6 +22,7 @@ import pn
 import workspace
 import shared_storage
 import decoders
+from mpn_decoder.web import ASSETS as MPN_ASSETS, panel as mpn_panel
 import consolidation
 from integrity import ImportWarning
 import features
@@ -35,9 +36,10 @@ from mappings import catalog_names, load_mappings, manage, remember
 PAGE = Path(__file__).with_name("index.html")
 # Отдаём только перечисленные файлы. В каталоге проекта также лежат рабочие JSON.
 ASSETS = {"/": (PAGE, "text/html"), "/static/icon.ico": (PAGE.parent / "static/icon.ico", "image/x-icon")}
-for asset in ("app.css", "catalog.js", "supply.js", "database.js", "decisions.js", "settings.js", "tools.js", "review.js","knowledge.js","consolidation.js","decoders.js"):
+for asset in ("app.css", "catalog.js", "supply.js", "database.js", "decisions.js", "settings.js", "tools.js", "review.js","knowledge.js","consolidation.js"):
     mime = "text/css" if asset.endswith(".css") else "text/javascript"
     ASSETS["/static/" + asset] = (PAGE.parent / "static" / asset, mime)
+ASSETS["/static/decoders.js"] = (MPN_ASSETS / "editor.js", "text/javascript")
 LOCK = threading.Lock()
 
 
@@ -222,6 +224,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ASSETS:
             file, mime = ASSETS[self.path]
             body = file.read_bytes()
+            if file == PAGE:
+                body = body.replace(b"<!-- MPN_DECODER_PANEL -->", mpn_panel().encode("utf-8"))
             if file == PAGE:
                 body = body.replace(b"{{version}}", VERSION.encode())
                 try:

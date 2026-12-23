@@ -1,0 +1,35 @@
+<section role="tabpanel" id="mpnPanel" aria-labelledby="tabMPN" hidden>
+<h1>Расшифровка заводской маркировки</h1>
+<div class="tools" id="mpnNav"><button data-view="mpnLookup">Поиск</button><button data-view="mpnLibrary">Библиотека</button><button data-view="mpnEditor">Конструктор</button></div>
+<p role="alert" id="mpnError"></p>
+<div id="mpnLookup">
+<form class="panel mpnCard" id="mpnForm">
+<label for="mpnInput">Заводской артикул или строка поставки</label>
+<input id="mpnInput" placeholder="Вставьте MPN или полное наименование" required maxlength="1000">
+<div class="tools"><select aria-label="Производитель и серия" id="mpnSeries"></select><select id="mpnMode" aria-label="Какие PN подбирать"></select><button class="primary">Расшифровать</button></div>
+</form>
+<div id="mpnResults" aria-live="polite"></div></div>
+<div id="mpnLibrary" hidden>
+<div class="tools"><input id="mpnFilter" type="search" placeholder="Производитель, серия или тип"><button id="mpnNew" class="primary">Новое правило</button><button id="mpnImport">Импорт JSON</button><input type="file" hidden id="mpnFile" accept=".json"><button id="mpnRefresh">Обновить</button></div>
+<div id="mpnRules"></div></div>
+<div id="mpnEditor" hidden>
+<div class="panel mpnCard">
+<div class="line"><h2 id="mpnTitle">Новое правило</h2></div>
+<div class="mpnGrid">
+<label>Производитель<input id="mpnMaker" list="mpnMakers"></label><datalist id="mpnMakers"></datalist>
+<label>Серия<input id="mpnFamily"></label><label>Тип компонента<select id="mpnKind"></select></label>
+<label>Источник и страница документа<input id="mpnSource"></label></div>
+<label>Способ расшифровки<select id="mpnMethod"><option value="segments">По сегментам</option><option value="lookup">Словарь полных артикулов</option></select></label>
+<div id="mpnTableEditor" hidden>
+<div class="tools"><select id="mpnColumn" aria-label="Характеристика для добавления"></select><button id="mpnAddColumn">Добавить столбец</button><button id="mpnAddRow">Добавить артикул</button></div>
+<small>Для вставки из Excel расположите столбцы в нужном порядке и вставьте строки без заголовков в первую ячейку. Сохраняйте ведущие нули в кодах.</small>
+<div style="overflow:auto;max-height:48vh"><table id="mpnTable"></table></div>
+</div>
+<div id="mpnSegmentEditor"><label>Пример маркировки<input id="mpnExample" maxlength="160"></label>
+<small>Нажимайте между символами для разделения и объединения сегментов. Выберите сегмент для настройки.</small>
+<div id="mpnCuts"></div><div id="mpnParts" class="mpnStrip"></div>
+<div id="mpnProps"></div></div></div>
+<div class="panel mpnCard"><div class="line"><h2>Проверочные примеры</h2><button id="mpnAddCase">Добавить пример</button></div>
+<div id="mpnCases"></div><div id="mpnChecks"></div>
+<div class="tools"><label class="check"><input id="mpnActive" type="checkbox" checked>Использовать в поиске</label><button id="mpnCheck">Проверить</button><button class="primary" id="mpnSave">Сохранить правило</button></div></div></div>
+</section>
