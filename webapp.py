@@ -1,4 +1,4 @@
-from b4pn.web.webapp import run
+from b4pn.web.server import run
 
 if __name__ == "__main__":
     run()

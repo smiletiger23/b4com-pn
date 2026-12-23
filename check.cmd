@@ -9,7 +9,7 @@ if exist "%RUNTIME%\node_modules\playwright" set "NODE_PATH=%RUNTIME%\node_modul
 "%PY%" -V || goto fail
 "%PY%" -X utf8 -m unittest discover -s tests || goto fail
 for %%F in (static\*.js tests\*.cjs) do node --check "%%F" || goto fail
-"%PY%" -X utf8 check_web.py %2 || goto fail
+"%PY%" -X utf8 -m scripts.check_web %2 || goto fail
 echo All checks passed.
 goto done
 :fail

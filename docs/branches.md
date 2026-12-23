@@ -27,7 +27,7 @@ git fetch origin develop
 git worktree add -b feature/decoder-validation "../PN-decoder-validation" origin/develop
 Set-Location "../PN-decoder-validation"
 git branch --unset-upstream
-python -m unittest tests.test_decoder
+python -m unittest tests.test_decoder tests.test_matching
 .\start.cmd
 ```
 
@@ -51,6 +51,6 @@ archive, .pack и dist исключены из Git и автоматически
 | integrate/mpn-decoder-0.1.0 | Дерево 4ed1762 совпадает с 598a037 из PR #4 |
 | feature/app-version-2.2.1 | Дерево 6928cc3 совпадает с 97661d8 из PR #5 |
 
-Исторические теги сохраняются. Дешифратор развивается в b4pn/decoder
+Исторические теги сохраняются. Дешифратор развивается в `b4pn/domain/mpn.py`
 вместе с приложением. Для него не нужны отдельная ветка интеграции,
 сборка, нумерация выпусков или перенос файлов из архива.

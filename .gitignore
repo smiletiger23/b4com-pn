@@ -15,3 +15,5 @@ __pycache__/
 !/xlsx_lib.zip
 .env
 .env.*
+
+.ruff_cache/
