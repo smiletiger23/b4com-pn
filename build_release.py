@@ -1,0 +1,92 @@
+"""Сборка чистого дистрибутива Windows."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile
+
+
+ROOT = Path(__file__).resolve().parent
+DECODERS = Path("data/decoders/decoders.json")
+
+
+def build_release(version):
+    name = f"B4COM-PN-{version}"
+    dist = ROOT / "dist"
+    release = dist / name
+    archive = dist / f"{name}.zip"
+    if release.exists() or archive.exists():
+        raise FileExistsError(f"Выпуск {name} уже существует в {dist}")
+
+    decoders = (ROOT / DECODERS).read_bytes()
+    json.loads(decoders)
+    dist.mkdir(exist_ok=True)
+    with TemporaryDirectory(prefix=".build-", dir=dist) as directory:
+        staging = Path(directory)
+        source = staging / "source"
+        source.mkdir()
+        for file in ROOT.glob("*.py"):
+            shutil.copy2(file, source / file.name)
+        for file in ("B4COM-PN.spec", "index.html"):
+            shutil.copy2(ROOT / file, source / file)
+        for folder in ("static", "resources", ".pack/excel"):
+            shutil.copytree(ROOT / folder, source / folder)
+        (source / "app_version.py").write_text(f'VERSION = "{version}"\n', encoding="utf-8")
+
+        package = staging / name
+        subprocess.run(
+            [sys.executable, "-m", "PyInstaller", "--noconfirm",
+             "--distpath", str(package), "B4COM-PN.spec"],
+            cwd=source,
+            check=True,
+        )
+        exe = f"{name}.exe"
+        if not (package / exe).is_file():
+            raise FileNotFoundError(package / exe)
+
+        (package / DECODERS).parent.mkdir(parents=True)
+        (package / DECODERS).write_bytes(decoders)
+        guide = Path("Инструкция.txt")
+        (package / guide).write_text(
+            f"B4COM — Подбор PN {version}\n\n"
+            f"Распакуйте архив целиком в папку с правом записи и запустите {exe}.\n"
+            "Загрузите каталог из XLSX во вкладке «Управление базой».\n"
+            "Библиотека MPN входит в комплект (data/decoders/decoders.json).\n"
+            "Для завершения работы закройте вкладки программы.\n",
+            encoding="utf-8-sig",
+        )
+        staged_zip = staging / archive.name
+        with ZipFile(staged_zip, "w", compression=ZIP_DEFLATED) as bundle:
+            for file in (Path(exe), DECODERS, guide):
+                bundle.write(package / file, Path(name) / file)
+
+        package.rename(release)
+        try:
+            staged_zip.rename(archive)
+        except OSError:
+            release.rename(package)
+            raise
+    return archive
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("version", help="Версия выпуска, например 2.3 или 2.3.1")
+    version = parser.parse_args().version
+    if not re.fullmatch(r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){1,3}", version):
+        parser.error("Укажите версию из 2–4 чисел через точку.")
+    if any(int(part) > 65535 for part in version.split(".")):
+        parser.error("Каждая часть версии должна быть не больше 65535.")
+    try:
+        print(f"Готово: {build_release(version)}")
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"Сборка не завершена: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,17 @@
+/data/
+/archive/
+/dist/
+/.pack/
+/.idea/
+/.venv/
+/build/
+__pycache__/
+*.py[cod]
+*.xlsx
+*.xls
+*.xlsm
+*.exe
+*.zip
+!/xlsx_lib.zip
+.env
+.env.*

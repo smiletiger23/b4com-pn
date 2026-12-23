@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/static/icon.ico"><title>B4COM · Подбор PN {{version}}</title>
+<link rel="stylesheet" href="/static/app.css">
+
+<header><div><div class="logo">B4COM<span>Подбор PN {{version}}</span></div>
+<div role="tablist" aria-label="Разделы программы">
+<button role="tab" id="tabSupply" aria-controls="supplyPanel" aria-selected="true"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7L12 2L21 7V17L12 22L3 17Z M3 7L12 12L21 7M12 12V22M7.5 4.5L16.5 9.5"/></svg>Подбор PN по поставке</button>
+<button role="tab" id="tabCatalog" aria-controls="catalogPanel" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z"/></svg>Каталог компонентов</button>
+<button role="tab" id="tabVirtual" aria-controls="virtualPanel" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3V7L12 15V22M21 3V7L12 15M8 18L12 22L16 18"/></svg>Дубли виртуальных PN</button>
+<button role="tab" id="tabMPN" aria-controls="mpnPanel" aria-selected="false" tabindex="-1">Расшифровка MPN</button>
+<button role="tab" id="tabDB" aria-controls="dbPanel" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5C4 1 20 1 20 5S4 9 4 5V19C4 23 20 23 20 19V5M4 12C4 16 20 16 20 12"/></svg>Управление базой</button>
+</div><div class="local" id="dbInfo"></div></div></header>
+<dialog id="parseDialog" style="width:min(960px,96%)">
+<div class="line"><h2>Сравнение результатов парсинга</h2><button class="push" id="parseClose">Закрыть</button></div>
+<p id="parseStatus" role="status"></p>
+<div id="parseTools" hidden>
+<input type="search" id="parseFilter" placeholder="Фильтр по PN, названию или характеристике">
+<div class="tools"><button id="selectPage">Выбрать все по фильтру</button><button id="clearPage">Снять все отметки</button>
+<button id="parseApply" class="primary push">Применить выбранные</button></div>
+<div class="panel" style="max-height:48vh;overflow:auto"><table><thead style="position:sticky;top:0"><tr><th>PN и название</th><th>Поле</th><th>Было</th><th>Стало</th></tr></thead><tbody id="parseRows"></tbody></table></div>
+<div class="tools"><button id="parsePrev">Назад</button><small id="parsePage"></small><button id="parseNext">Далее</button></div>
+<small>Выбор применяется ко всем изменениям отмеченного PN. Ошибки разбора оставляют прежние характеристики без изменений.</small>
+</div></dialog>
+
+<main>
+<section role="tabpanel" id="supplyPanel" aria-labelledby="tabSupply">
+<h1>Подбор PN по поставке</h1>
+<p class="lead">Загрузите таблицу поставщика, чтобы найти внутренние номера по названиям компонентов.</p>
+<div class="workspace panel">
+<div class="uploadBlock">
+<h2><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 2H14L19 7V22H5ZM14 2V7H19M9 12H15M9 16H15"/></svg> Файл поставки</h2>
+<label id="drop" for="supply">
+<input type="file" id="supply" accept=".xlsx" aria-label="Выбрать файл поставки">
+<svg viewBox="0 0 126 92" class="sheet" aria-hidden="true">
+<path d="M20 19L78 8L91 76L33 87Z" fill="#d3e6ff" stroke="#86baff"/>
+<path d="M40 5H83L100 22V80H40Z" fill="white" stroke="#0855d4" stroke-width="2" stroke-linejoin="round"/>
+<path d="M83 5V22H100" fill="#b4d8ff" stroke="#0855d4" stroke-width="2"/>
+<path d="M51 32H89V66H51ZM51 43H89M51 54H89M64 32V66M77 32V66" fill="none" stroke="#99beed" stroke-width="1.5"/>
+<path d="M51 32H89V42H51Z" fill="#2796fb"/>
+<rect x="23" y="38" width="34" height="34" rx="7" fill="#0855d4"/>
+<path d="M34 48L46 62M46 48L34 62" stroke="white" stroke-width="3.5" stroke-linecap="round"/>
+<circle cx="100" cy="68" r="17" fill="#102866" stroke="white" stroke-width="3"/>
+<path d="M100 75V61M94 67L100 61L106 67" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+<strong id="fileTitle">Перетащите таблицу сюда</strong>
+<small id="fileMeta">Excel · .xlsx · до 32 МБ</small>
+<span class="pick"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3M7 8L12 3L17 8M4 15V20H20V15"/></svg> <span id="pickLabel">Выбрать файл</span></span>
+</label>
+</div>
+<div class="settings">
+<h2><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7H7M11 7H21M3 17H13M17 17H21M7 5H11V9H7ZM13 15H17V19H13Z"/></svg> Параметры подбора</h2>
+<label for="column">Столбец с названиями</label>
+<input id="column" placeholder="Определить автоматически">
+<button id="sheetPicker">Лист и столбцы Excel</button><small id="layoutTitle"></small>
+<small>Если заголовок нестандартный, введите его как в Excel.</small>
+<label class="check switch"><input type="checkbox" id="exactName" checked>Подбирать по точному названию</label>
+<label for="pnMode">Какие PN подбирать</label>
+<select id="pnMode">
+<option value="yes">Только виртуальные</option>
+<option value="real">Только невиртуальные</option>
+<option value="prefer-virtual" selected>Любые, предпочтительно виртуальные</option>
+<option value="prefer-real">Любые, предпочтительно невиртуальные</option>
+</select>
+<small>Виртуальные PN начинаются с 24 или 29. В режиме «Любые» второй пул используется, если в предпочтительном нет совпадений. Ручной выбор и память работают без ограничений.</small>
+<button id="configure">Настроить совпадения</button>
+<button class="primary" id="match">Подобрать PN <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12H20M14 6L20 12L14 18"/></svg></button>
+</div></div>
+<div id="message" role="status"></div>
+<div class="tools" id="sessionBox" hidden><span id="sessionTitle"></span><button id="resume">Продолжить</button><button id="discard">Забыть сессию</button></div>
+<div id="result" class="panel results" hidden>
+<div class="line"><h2><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5H21M9 12H21M9 19H21M3 5H4M3 12H4M3 19H4"/></svg> Результаты подбора</h2><button id="download" class="primary push"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3V16M7 11L12 16L17 11M4 16V21H20V16"/></svg> Скачать XLSX</button></div>
+<p id="summary" class="sr"></p>
+<div class="tools"><button id="fullscreen">Полноэкранная проверка</button><button id="validate">Проверить перед выгрузкой</button><label class="check"><input type="checkbox" id="report">Добавить лист «Отчёт о подборе»</label></div>
+<small id="preflight"></small><div id="stats"></div><small id="manualCount"></small>
+<div id="pastWarning" role="alert" hidden style="background:#fff4db;color:#773907;border-left:4px solid #db8515;border-radius:6px;padding:12px;margin:12px 0;max-height:190px;overflow:auto"></div>
+<div class="tools"><button id="many">Несколько вариантов</button><button id="none">Без совпадений</button><button id="saved">По сохранённым решениям</button></div>
+<small>Без ручного выбора в таблицу попадут все найденные варианты. Если совпадений нет, ячейки останутся пустыми.</small>
+<div class="tools"><h2>Проверка поставки</h2><select id="viewFilter" aria-label="Статус строки"></select><input type="search" id="rowSearch" placeholder="Поиск по названию или PN"></div>
+<div class="scrollBox"><table><thead><tr><th>Строка</th><th>Наименование поставщика</th><th>PN</th><th>Результат</th><th title="Доля подтверждённого веса параметров запроса">Полнота</th><th></th></tr></thead><tbody id="preview"></tbody></table></div>
+<nav><button id="rowPrev">Назад</button><small id="rowPage"></small><button id="rowNext">Далее</button></nav><small id="autosave"></small></div>
+<div class="legend"><b>Цвета в Excel</b><span><i></i>Нет совпадений</span><span><i></i>Несколько вариантов</span><span><i></i>Из памяти</span><span><i></i>Невиртуальный PN</span></div>
+<p class="note"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2L20 5V11Q20 18 12 22Q4 18 4 11V5ZM8 12L11 15L16 9"/></svg> Обработка на этом компьютере. Результат сохраняется в отдельный файл.</p>
+</section>
+<dialog id="resolve" style="width:min(780px,96%)">
+<div class="line"><b id="progress"></b><button class="push" id="done">Закрыть</button></div>
+<h3 id="original" tabindex="-1" style="overflow-wrap:anywhere"></h3>
+<div class="tools"><button id="compare">Сравнить варианты</button><button id="extended">Расширенный поиск</button><button id="wide">На весь экран</button></div><aside id="queue"></aside>
+<p id="selection"></p><details id="why"><summary>Как прошёл подбор</summary><div id="explanation"></div></details>
+<details><summary>Горячие клавиши</summary><small>1–9 — выбрать · ↑ ↓ и Enter — перейти и принять · ← назад · → пропустить · Пробел — запомнить · Ctrl+F — поиск · Esc в поиске — вернуться к вариантам · Ctrl+Z — отменить последний выбор в поставке · Esc — закрыть</small></details>
+<label class="check"><input type="checkbox" id="remember">Запомнить решение</label>
+<small>При выборе PN сохранить его для следующих поставок с таким же названием. Поиск вручную доступен по всей базе.</small>
+<p id="saveError" role="alert" class="warn"></p>
+<input id="manual" placeholder="Поиск по PN или названию · Esc — выйти из поиска" type="search">
+<div id="options"></div>
+<div class="line"><button id="back">Назад</button><button id="skip">Пропустить</button><button id="blank">Оставить пустым</button><button id="undo">Вернуть автоподбор</button></div>
+<small>Нажмите на вариант для выбора. Решение применяется ко всем строкам с таким же названием.</small>
+</dialog>
+
+<section role="tabpanel" id="catalogPanel" aria-labelledby="tabCatalog" hidden>
+<h1>Каталог компонентов</h1>
+<div class="searchbar"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L21 21"/></svg><input id="query" type="search" aria-label="Поиск" placeholder="Введите PN, маркировку или характеристики"></div>
+<div class="tools"><select id="kind" aria-label="Тип"><option value="">Все типы</option></select>
+<select id="virtual" aria-label="Виртуальность"><option value="">Все номера</option><option value="yes">Виртуальные</option><option value="no">Невиртуальные</option></select>
+<label class="check"><input id="sideMode" type="checkbox">Боковая карточка</label><button id="catalogRules">Сходство маркировок</button><button id="clear">Сбросить</button><b id="count" class="push" aria-live="polite"></b></div>
+<div id="filterList"><div class="catalogFilters">
+<label>Характеристика<select id="catalogField"><option value="">Все характеристики</option></select></label>
+<label>Значение<select id="catalogValue" disabled><option value="">Любое указанное</option></select></label>
+<label class="opLabel">Условие<select class="op"><option>=</option><option>!=</option><option>&gt;</option><option>&gt;=</option><option>&lt;</option><option>&lt;=</option><option value="range">Диапазон</option><option value="in">Несколько значений</option><option value="contains">Содержит</option><option value="set">Указано</option><option value="empty">Не указано</option></select></label>
+<label class="bounds" hidden>Значение<input placeholder="От"><input placeholder="До"></label>
+<button class="removeFilter" aria-label="Убрать условие">✕</button>
+</div></div>
+<button id="addFilter" disabled>+ Добавить условие</button>
+<div class="tools"><label>Строк на странице <select id="pageSize"><option>25</option><option selected>50</option><option>100</option><option>200</option></select></label><span id="sortFields"></span></div>
+<div id="parsed"></div>
+<div class="panel"><table><thead><tr><th>PN</th><th>Тип</th><th>Наименование</th><th id="fieldTitle" hidden></th><th>Признак</th></tr></thead><tbody id="rows"></tbody></table></div>
+<nav><button id="prev">← Назад</button><small id="page"></small><button id="next">Далее →</button></nav>
+</section>
+<section role="tabpanel" id="virtualPanel" aria-labelledby="tabVirtual" hidden>
+<h1>Дубли виртуальных PN</h1>
+<p>Только PN с префиксами 24 и 29. Группируем по совпадающим характеристикам, а при отсутствии основного параметра — по названию. Проверьте названия перед выбором.</p>
+<div class="line"><strong id="vCount" role="status"></strong><button id="vReload">Обновить</button><button id="vExcluded">Исключённые PN</button><button class="primary push" id="vExport" disabled>Выгрузить все решения в Excel</button></div>
+<small>Выбор сохраняется отдельно. Каталог и настройки автоподбора остаются без изменений.</small>
+<div class="tools"><input type="search" id="vSearch" placeholder="Поиск по PN или названию" aria-label="Поиск дублей"><select id="vKind" aria-label="Тип компонента"></select><select id="vState" aria-label="Статус"><option value="">Все группы</option><option value="todo">Без решения</option><option value="done">С решением</option></select></div>
+<div class="line"><button id="vPrev">Назад</button><span id="vPage"></span><button id="vNext">Далее</button></div>
+<p id="vError" role="alert"></p><div id="vList"></div>
+</section>
+<dialog id="importWarning"><h2>Выгрузка отличается от текущей базы</h2><p id="importCount"></p>
+<p>При замене отсутствующие PN исчезнут из каталога, а изменённые названия будут разобраны заново. Перед записью программа сохранит копию базы.</p>
+<div class="tools"><select id="importFilter" aria-label="Тип изменения"><option value="all">Все изменения</option><option value="changed">Изменённые PN</option><option value="missing">Пропавшие PN</option></select><input type="search" id="importSearch" placeholder="Найти PN или название" aria-label="Поиск изменений"></div>
+<div class="changeList"><table><thead><tr><th>PN</th><th>Было</th><th>Стало</th></tr></thead><tbody id="importRows"></tbody></table></div>
+<div class="line"><button id="importCancel" autofocus>Отмена</button><button id="importAccept" class="push">Проигнорировать и заменить базу</button></div></dialog>
+<dialog id="storageDialog">
+<h2>Хранилище базы</h2>
+<p>Укажите общую папку для каталога и знаний. Пустой путь включает локальную базу.</p>
+<label for="storagePath">Путь к общей папке</label>
+<input id="storagePath" placeholder="Полный путь к папке или сетевой ресурс">
+<div class="tools"><button type="button" id="storageBrowse">Обзор папок</button><select id="storageFolders" aria-label="Вложенные папки" hidden></select></div>
+<p id="storageError" role="alert"></p>
+<div class="line"><button id="storageClose">Отмена</button><button class="primary push" id="storageSave">Сохранить</button></div>
+</dialog>
+<section role="tabpanel" id="mpnPanel" aria-labelledby="tabMPN" hidden>
+<h1>Расшифровка заводской маркировки</h1>
+<div class="tools" id="mpnNav"><button data-view="mpnLookup">Поиск</button><button data-view="mpnLibrary">Библиотека</button><button data-view="mpnEditor">Конструктор</button></div>
+<p role="alert" id="mpnError"></p>
+<div id="mpnLookup">
+<form class="panel mpnCard" id="mpnForm">
+<label for="mpnInput">Заводской артикул или строка поставки</label>
+<input id="mpnInput" placeholder="Вставьте MPN или полное наименование" required maxlength="1000">
+<div class="tools"><select aria-label="Производитель и серия" id="mpnSeries"></select><select id="mpnMode" aria-label="Какие PN подбирать"></select><button class="primary">Расшифровать</button></div>
+</form>
+<div id="mpnResults" aria-live="polite"></div></div>
+<div id="mpnLibrary" hidden>
+<div class="tools"><input id="mpnFilter" type="search" placeholder="Производитель, серия или тип"><button id="mpnNew" class="primary">Новое правило</button><button id="mpnImport">Импорт JSON</button><input type="file" hidden id="mpnFile" accept=".json"><button id="mpnRefresh">Обновить</button></div>
+<div id="mpnRules"></div></div>
+<div id="mpnEditor" hidden>
+<div class="panel mpnCard">
+<div class="line"><h2 id="mpnTitle">Новое правило</h2></div>
+<div class="mpnGrid">
+<label>Производитель<input id="mpnMaker" list="mpnMakers"></label><datalist id="mpnMakers"></datalist>
+<label>Серия<input id="mpnFamily"></label><label>Тип компонента<select id="mpnKind"></select></label>
+<label>Источник и страница документа<input id="mpnSource"></label></div>
+<label>Способ расшифровки<select id="mpnMethod"><option value="segments">По сегментам</option><option value="lookup">Словарь полных артикулов</option></select></label>
+<div id="mpnTableEditor" hidden>
+<div class="tools"><select id="mpnColumn" aria-label="Характеристика для добавления"></select><button id="mpnAddColumn">Добавить столбец</button><button id="mpnAddRow">Добавить артикул</button></div>
+<small>Для вставки из Excel расположите столбцы в нужном порядке и вставьте строки без заголовков в первую ячейку. Сохраняйте ведущие нули в кодах.</small>
+<div style="overflow:auto;max-height:48vh"><table id="mpnTable"></table></div>
+</div>
+<div id="mpnSegmentEditor"><label>Пример маркировки<input id="mpnExample" maxlength="160"></label>
+<small>Нажимайте между символами для разделения и объединения сегментов. Выберите сегмент для настройки.</small>
+<div id="mpnCuts"></div><div id="mpnParts" class="mpnStrip"></div>
+<div id="mpnProps"></div></div></div>
+<div class="panel mpnCard"><div class="line"><h2>Проверочные примеры</h2><button id="mpnAddCase">Добавить пример</button></div>
+<div id="mpnCases"></div><div id="mpnChecks"></div>
+<div class="tools"><label class="check"><input id="mpnActive" type="checkbox" checked>Использовать в поиске</label><button id="mpnCheck">Проверить</button><button class="primary" id="mpnSave">Сохранить правило</button></div></div></div>
+</section>
+<section role="tabpanel" id="dbPanel" aria-labelledby="tabDB" hidden>
+<div class="line"><button id="storageOpen">Настроить хранилище базы</button><small id="storageStatus"></small></div>
+<h1>Управление базой</h1>
+<div class="actions">
+<article class="panel"><h2><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3M7 8L12 3L17 8M4 15V20H20V15"/></svg> Обновление из Excel</h2>
+<p>Загрузите полную выгрузку с заголовками PN и названия в любом порядке. Если PN исчезли или изменились, вы сможете проверить список и подтвердить замену. Характеристики неизменённых записей сохранятся.</p>
+<button class="primary" id="update">Обновить базу из XLSX</button>
+<input type="file" id="catalogFile" accept=".xlsx" hidden></article>
+<article class="panel"><h2><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7H20L16 3M21 17H4L8 21"/></svg> Повторный разбор названий</h2>
+<p>Сравните сохранённые характеристики с результатами текущей версии парсера. Выберите записи для обновления и подтвердите изменения. Файл Excel не нужен.</p>
+<button id="reparse">Сравнить результаты парсинга</button></article>
+</div>
+<details class="panel storage"><summary>Резервные копии и перенос данных</summary>
+<div class="tools"><button id="backup">Создать копию</button><select id="backups" aria-label="Копии"></select><button id="restore">Восстановить</button></div>
+<div class="tools"><button id="export_db">Скачать базу</button><button id="export_memory">Скачать решения</button><button id="export_settings">Скачать настройки подбора</button></div>
+<div class="tools"><button id="import_memory">Загрузить решения</button><button id="import_settings">Загрузить настройки подбора</button><input hidden id="transferFile" type="file" accept=".json"></div>
+<div id="conflicts"></div><p id="storageStatus" role="status"></p></details>
+<div class="panel storage"><h2>Анализ и настройки базы</h2><div class="tools">
+<button id="duplicates">Дубли и предпочтительные PN</button><button id="coverage">Заполненность</button><button id="dict">Словари и распознавание</button><button id="edits">Ручные правки</button><button id="journal">История базы</button></div></div>
+<div id="dbMessage" role="status"></div>
+<p><small>После обновления базы текущую поставку потребуется обработать заново. Запомненные решения сохранятся.</small></p>
+<section class="panel diagnostics">
+<div class="line"><h2>Диагностика парсинга</h2><button id="diagRefresh" class="push">Обновить</button></div>
+<small>Проверка всего каталога текущим парсером. Изменения сохраняются только после подтверждения в разделе «Повторный разбор названий».</small>
+<div id="diagCards" aria-label="Выбор группы"></div>
+<small id="diagNote"></small>
+<div class="tools"><input type="search" id="diagQuery" placeholder="Поиск по PN, названию или причине" aria-label="Поиск по диагностике"><b id="diagCount" role="status"></b></div>
+<div style="overflow:auto;max-height:390px"><table><thead><tr><th>PN / строка</th><th>Наименование</th><th>Результат</th><th></th></tr></thead><tbody id="diagRows"></tbody></table></div>
+<div class="tools"><button id="diagPrev">Назад</button><small id="diagPage"></small><button id="diagNext">Далее</button></div>
+</section>
+<section class="panel" style="padding:20px;margin:22px 0">
+<div class="line"><h2><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5H21M9 12H21M9 19H21M3 5H4M3 12H4M3 19H4"/></svg> Запомненные решения</h2><small id="memoryCount"></small><button id="newMemory" class="primary push">Добавить решение</button><button id="refreshMemory">Обновить список</button></div>
+<p><small>Изменения применятся при следующем подборе. Для открытой поставки потребуется повторно нажать «Подобрать PN».</small></p>
+<input type="search" id="memoryQuery" placeholder="Найти по названию поставщика, PN или названию из базы">
+<p id="memoryStatus" role="status"></p>
+<div style="overflow:auto"><table><thead><tr><th>Название поставщика</th><th>PN</th><th>Использование и проверка</th><th>Название из базы</th><th>Действия</th></tr></thead><tbody id="memoryRows"></tbody></table></div>
+<div class="tools" id="memoryNav"><button id="memPrev">Назад</button><small id="memPage"></small><button id="memNext">Далее</button></div>
+</section>
+<dialog id="memoryDialog" style="width:min(700px,96%)">
+<h2 id="memTitle">Изменить решение</h2>
+<label>Название в поставке<input id="memName"></label>
+<label>Внутренний PN<input id="memCode" type="search" placeholder="Введите PN или часть названия и выберите компонент"></label>
+<div id="memMatches" style="max-height:30vh;overflow:auto"></div>
+<p id="memError" class="warn" role="alert"></p>
+<div class="line"><button id="memCancel">Отмена</button><button id="memSave" class="primary push">Сохранить</button></div>
+</dialog>
+</section>
+</main>
+<div class="tools appearance"><label class="check"><input type="checkbox" id="compact">Компактные таблицы</label><label class="check"><input type="checkbox" id="dark">Тёмная тема</label></div>
+<footer><strong>Подбор PN · Версия {{version}}</strong><span>Обновление базы PN — <b id="updated">{{updated}}</b></span><span>Автор — Смолихин Никита · 2026</span></footer>
+<dialog id="modal"><div class="line"><h2 id="title"></h2><button id="close" class="push" aria-label="Закрыть">✕</button></div>
+<div id="detail"></div></dialog>
+<dialog id="rules" aria-labelledby="rulesTitle">
+<div class="line"><h2 id="rulesTitle">Настройка совпадений</h2><button class="push" id="cancelRules" aria-label="Закрыть">✕</button></div>
+<p>Выберите правило для каждой характеристики. Если разрешить пропуски в базе, указанные значения всё равно должны совпадать.</p>
+<section class="similaritySetting">
+<div class="line"><label for="minSimilarity">Минимальное сходство маркировок</label>
+<div class="line"><input id="minSimilarity" type="number" min="0" max="100" step="1" required aria-describedby="similarityNote"> % <button id="defaultSimilarity">По умолчанию</button></div></div>
+<small id="similarityNote">Для всех типов в каталоге и подсказках по поставке. При 100% показываются только точные совпадения маркировок.</small>
+</section>
+<fieldset><legend>Предпочтительные PN при подборе</legend>
+<label for="prefer-all">Без фильтра виртуальности</label>
+<select id="prefer-all"><option value="both">Оба типа</option><option value="virtual">Только виртуальные</option><option value="real">Только обычные</option><option value="off">Не применять</option></select>
+<label for="prefer-virtual">Подбор только виртуальных</label>
+<select id="prefer-virtual"><option value="virtual">Применять виртуальные</option><option value="off">Не применять</option></select>
+<label for="prefer-real">Подбор только обычных</label>
+<select id="prefer-real"><option value="real">Применять обычные</option><option value="off">Не применять</option></select>
+<small>Если подходят оба предпочтительных PN, программа предложит выбор. При отсутствии подходящего предпочтения действует обычный подбор.</small>
+</fieldset>
+<label for="ruleKind">Тип компонента</label><select id="ruleKind"></select>
+<small>Галочка справа требует наличия и совпадения поля в поставке и базе. Вес от 1 до 100 определяет вклад характеристики в полноту совпадения. Игнорируемые поля исключаются. Отсутствующие в базе уменьшают оценку.</small><div id="ruleFields"></div>
+<small id="ruleHint"></small>
+<div class="line"><button id="resetRules">Сбросить для этого типа</button><button class="primary push" id="saveRules">Сохранить</button></div>
+<small role="alert" id="ruleError"></small>
+</dialog>
+<script defer src="/static/catalog.js"></script>
+<script defer src="/static/supply.js"></script>
+<script defer src="/static/database.js"></script>
+<script defer src="/static/decisions.js"></script>
+<script defer src="/static/settings.js"></script>
+<dialog id="aux"><div class="line"><h2 id="auxTitle"></h2><button class="push" onclick="this.closest('dialog').close()">Закрыть</button></div><div id="auxBody"></div></dialog>
+<aside id="side" hidden><button id="sideClose">Закрыть карточку</button><div id="sideBody"></div></aside>
+<script defer src="/static/tools.js"></script><script defer src="/static/review.js"></script><script defer src="/static/knowledge.js"></script>
+<script defer src="/static/consolidation.js"></script>
+<script defer src="/static/decoders.js"></script>
+</html>
