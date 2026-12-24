@@ -5,7 +5,71 @@ from decimal import Decimal
 
 from .schema import LABEL, UNITS, is_virtual, number
 
-SIZES = [
+
+def parse(line, *, extract_pn=True):
+    """Разобрать строку целиком. При отдельной колонке PN передайте extract_pn=False."""
+    raw = line.strip(" |\t\r\n")
+    pn = extract_pn_prefix(raw) if extract_pn else ""
+    specs, unknown = parse_description(raw[len(pn) :])
+    return {
+        "pn": pn,
+        "virtual": is_virtual(pn),
+        "name": raw,
+        "specs": specs,
+        "unknown": unknown,
+    }
+
+
+def parse_description(description: str) -> tuple[dict, str]:
+    """Сначала проверяем семейство с маркировкой, затем модель пассивного компонента."""
+    title = description.strip()
+    family = marking_family(title)
+    if family and not quartz_kind(title):
+        return parse_marked_component(title, family), ""
+    if pair := named_passive(title):
+        kind, model = pair
+        return {"kind": kind, "marking": model}, ""
+    # Для правил с привязкой к началу строки важен исходный пробел после PN.
+    return parse_by_parameters(description)
+
+
+def parse_by_parameters(description: str) -> tuple[dict, str]:
+    context = prepare_context(description)
+    parse_common_parameters(context)
+    kind = detect_component_kind(context)
+    if kind:
+        context.put("kind", kind)
+        PARSERS[kind](context)
+
+    # Числовой корпус распознаём после номинала и специальных обозначений.
+    context.consume("|".join(PACKAGE_SIZES), "package")
+    context.consume("|".join(MANUFACTURERS), "maker")
+    return build_specs(context.fields), remaining_text(context)
+
+
+PN_PREFIX = re.compile(
+    r"""
+    ^(\d{5,})(?=\s|$)
+    (?!\s+(?:                     # Единица после числа указывает на номинал
+        (?:МК|[PПNНUΜMМ]?)[FФ]   # ёмкость
+        | [KКMМ]?(?:OHMS?|ОМ|Ω)  # сопротивление
+        | [ВVW] | ВТ | %         # напряжение, мощность или допуск
+    )(?!\w))
+    """,
+    re.VERBOSE,
+)
+
+
+def extract_pn_prefix(raw: str) -> str:
+    prefix = PN_PREFIX.match(raw.upper())
+    if prefix and prefix[1] not in PACKAGE_SIZES:
+        return prefix[1]
+    return ""
+
+
+# Общие обозначения и контекст разбора
+
+PACKAGE_SIZES = [
     "01005",
     "0201",
     "0402",
@@ -23,7 +87,7 @@ SIZES = [
     "1212",
     "2520",
 ]
-MAKERS = [
+MANUFACTURERS = [
     "MURATA",
     "YAGEO",
     "TDK",
@@ -64,11 +128,12 @@ def token(pattern):
     return r"(?<!\w)(?:" + pattern + r")(?!\w)"
 
 
-class Context:
+class ParseContext:
     """Разобранные поля и остаток строки. Одну величину нельзя извлечь дважды как разные поля."""
 
-    def __init__(self, text):
-        self.rest = text
+    def __init__(self, text: str, quartz: str | None = None):
+        self.quartz = quartz
+        self.remaining_text = text
         self.fields = {}
 
     def put(self, key, value):
@@ -76,11 +141,13 @@ class Context:
             raise ValueError(f"Противоречивые значения поля «{LABEL[key]}»")
 
     def consume(self, pattern, key, convert=lambda m: m[0]):
+        """Заменяем совпадения пробелами, чтобы соседние обозначения не склеились."""
+
         def replace(m):
             self.put(key, convert(m))
             return " "
 
-        self.rest = re.sub(token(pattern), replace, self.rest)
+        self.remaining_text = re.sub(token(pattern), replace, self.remaining_text)
 
     def ohms(self, field):
         def replace(m):
@@ -91,8 +158,64 @@ class Context:
             self.put(field(m) if callable(field) else field, value)
             return " "
 
-        self.rest = re.sub(token(OHMS), replace, self.rest)
+        self.remaining_text = re.sub(token(OHMS), replace, self.remaining_text)
 
+
+def prepare_context(description: str) -> ParseContext:
+    """Нормализуем только рабочую строку. В JSON сохраняется исходное название."""
+    # До upper() отличаем миллиомы (мОм) от мегаомов (МОм).
+    rest = re.sub(r"(?<=\d)\s*[mм](?=(?i:ohms?\b|Ω|Ом))", "milli", description, flags=0).upper()
+    rest = re.sub(r",\s*R\s*$", "", rest)
+    rest = re.sub(r"(OHMS?|ОМ|Ω)(?=\d+(?:[.,]\d+)?%)", r"\1 ", rest)
+    rest = rest.replace("MAX ECHO", "MAXECHO")
+    rest = re.sub(r"\b3296W\b", "", rest)
+    rest = re.sub(r"\b([KКMМ])\s+(OHMS?|ОМ)\b", r"\1\2", rest)
+    rest = re.sub(r"(MHZ|МГЦ)(?=\d)", r"\1 ", rest)
+    # В RES,THK,0402,100K запятая отделяет корпус от номинала.
+    rest = re.sub(r"\b(RES,THK,\d{4},)(\d+(?:\.\d+)?)(?=,\d+(?:\.\d+)?%)", r"\1\2OHM", rest)
+    rest = re.sub(r"\b(" + "|".join(PACKAGE_SIZES) + r"),(?=\d)", r"\1 ", rest)
+    quartz = quartz_kind(rest.strip())
+    if quartz:
+        rest = re.sub(r"(?<!\w)(\d+[.,]\d+)K(?=\s+[+±-])", r"\1KHZ", rest)
+        rest = re.sub(r"(PF|ПФ|PPM|PPB|MHZ|МГЦ|[PF]S|(?<=\d)[VВ])(?=\d|LVPECL|LVCMOS|LVDS)", r"\1 ", rest)
+    # Убираем пробел между знаком и нижней границей ТКС.
+    rest = re.sub(r"(?<!\w)-\s+(?=\d+~[+-]?\d+\s*PPM)", "-", rest)
+
+    # Разделяем слитную запись мощности и ТКС до извлечения ваттов.
+    rest = re.sub(r"(?<=W)(?=\d+\s*[PР][PР][MМ])", " ", rest)
+    rest = re.sub(r"^RES,MTL,(\d{4})[ ,](\d+(?:\.\d+)?),(?=\d+%)", r"RES \1 \2OHM ", rest)
+    rest = re.sub(r"^RES,WALSIN(?=\d+ OHM)", "RES WALSIN ", rest)
+    rest = re.sub(r"^IND,FB,(\d{4})[ ,](\d+),(?=\d+%)", r"BEAD \1 \2OHM ", rest)
+    rest = re.sub(r"(?<=\d)\s*MHZEE\b", "MHZ", rest)
+    if quartz:
+        rest = re.sub(r"\bFC-12M\b", " ", rest)
+    if "AL-POLY" in rest:
+        rest = re.sub(r"(\d+)MOHM\b", r"\1MILLIOHM", rest)
+        rest = re.sub(r"(\dV)(?=\d)", r"\1 ", rest)
+    return ParseContext(rest, quartz)
+
+
+def parse_common_parameters(context: ParseContext) -> None:
+    """Частота и другие общие параметры нужны до выбора специализированного парсера."""
+    consume = context.consume
+    consume(
+        NUM + r"\s*(МГЦ|MHZ|KHZ|КГЦ|HZ|ГЦ)",
+        "frequency",
+        lambda m: number(m[1], 10**6 if m[2][0] in "МM" else 1000 if m[2][0] in "KК" else 1),
+    )
+    consume(NUM + r"\s*([МM]?)[AА]", "current", lambda m: number(m[1], Decimal(".001") if m[2] else 1))
+    consume(r"(?:±|\+/-)?\s*" + NUM + r"\s*%", "tolerance", lambda m: number(m[1]))
+    consume(NUM + r"\s*[VВ]", "voltage", lambda m: number(m[1]))
+    consume(
+        r"(\d+)/([1-9]\d*)\s*(?:W|ВТ)",
+        "power",
+        lambda m: number(str(Decimal(m[1]) / Decimal(m[2]))),
+    )
+    consume(NUM + r"\s*(?:MW|МВТ)", "power", lambda m: number(m[1], Decimal(".001")))
+    consume(NUM + r"\s*(?:W|ВТ)", "power", lambda m: number(m[1]))
+
+
+# Определение типа и разбор пассивных компонентов
 
 FUSE = r"ПРЕДОХРАНИТЕЛЬ|FUSE|POLYFUSE|PPTC"
 
@@ -143,17 +266,17 @@ def parse_quartz(ctx):
     ctx.consume("RAKON|TXC|PSE|TAITIEN|VECTRON|HOSONIC|EPSON|ABRACON|NDK|DIODES", "maker")
 
 
-def detect_kind(ctx):
+def detect_component_kind(context: ParseContext) -> str | None:
     def has(pattern):
-        return re.search(token(pattern), ctx.rest)
+        return re.search(token(pattern), context.remaining_text)
 
-    if ctx.quartz:
-        return ctx.quartz
+    if context.quartz:
+        return context.quartz
     if has("РЕЗОНАТОР|КВАРЦ|CRYSTAL"):
         return None
     if has(FUSE):
         return "Предохранитель"
-    if has(BEAD) or ("frequency" in ctx.fields and has(OHMS) and not has(IND)):
+    if has(BEAD) or ("frequency" in context.fields and has(OHMS) and not has(IND)):
         return "Ферритовая бусина"
     if has(IND) or has(COIL):
         return "Дроссель"
@@ -185,25 +308,28 @@ def parse_resistor(ctx):
     ctx.consume(RESISTOR, "kind", lambda m: "Резистор")
     ctx.ohms("resistance")
     if "resistance" not in ctx.fields and "tolerance" in ctx.fields:
-        bare = re.match(r"\s*(?:SMD\s+)?" + NUM + r"(?=\s|$)", ctx.rest)
-        if bare and bare[1] not in SIZES:
+        bare = re.match(r"\s*(?:SMD\s+)?" + NUM + r"(?=\s|$)", ctx.remaining_text)
+        if bare and bare[1] not in PACKAGE_SIZES:
             ctx.put("resistance", number(bare[1]))
-            ctx.rest = ctx.rest[bare.end() :]
+            ctx.remaining_text = ctx.remaining_text[bare.end() :]
+    if re.search(r"\b0603\s*\(0201\)", ctx.remaining_text):
+        ctx.remaining_text = ctx.remaining_text.replace("(0201)", " ")
+        ctx.put("package_alt", "0201")
 
 
 def parse_capacitor(ctx):
     consume = ctx.consume
     consume(CAPACITOR, "kind", lambda m: "Конденсатор")
     # Второй малый номинал в типовых записях CER — абсолютный допуск.
-    if re.search(r"CER|КЕРАМИЧ|C0G|NP[O0]", ctx.rest):
-        ctx.rest = re.sub(r"(\dPF\b.*?)[ ,]+\+?(0\.(?:1|25)PF)\b", r"\1 ±\2", ctx.rest)
+    if re.search(r"CER|КЕРАМИЧ|C0G|NP[O0]", ctx.remaining_text):
+        ctx.remaining_text = re.sub(r"(\dPF\b.*?)[ ,]+\+?(0\.(?:1|25)PF)\b", r"\1 ±\2", ctx.remaining_text)
     consume(r"(?:±|\+/?-)\s*" + NUM + r"\s*[PП][FФ]", "capacitance_tolerance", lambda m: number(m[1]))
     consume(NUM + r"\s*(МК|[PПNНUΜMМ]?)[FФ]", "capacitance", lambda m: number(m[1], CAP[m[2]]))
     consume(r"(\d+)([PNU])(\d+)", "capacitance", lambda m: number(m[1] + "." + m[3], CAP[m[2]]))
     consume(DIE, "dielectric", lambda m: "C0G" if m[0].startswith(("C", "NP")) else m[0])
 
     def esr(m):
-        if m[5] != "MILLI" and not re.search(r"\bEDLC\b", ctx.rest):
+        if m[5] != "MILLI" and not re.search(r"\bEDLC\b", ctx.remaining_text):
             raise ValueError("Смешаны ёмкость и сопротивление")
         return "esr"
 
@@ -229,6 +355,8 @@ def parse_fuse(ctx):
     ctx.consume("САМОВОССТАНАВЛИВАЮЩИЙСЯ|RESETTABLE", "fuse_type", lambda m: "Самовосстанавливающийся")
     ctx.ohms("resistance")
 
+
+# Распознавание семейства и маркировки
 
 IC = "Микросхема"
 TRANSISTOR = "Транзистор"
@@ -307,36 +435,54 @@ CONTACT_MIX = re.compile(r"\b(\d+)([PS])\s*\+\s*(\d+)([PS])\b")
 
 
 def extract_marking(name, kind=None):
-    t = re.sub(r"\((?:MAIN|CPU|FAN|CS|SN|PSU)[^)]*\)", " ", name.upper())
+    """Явные обозначения серий имеют приоритет перед оценкой остальных слов."""
+    text = prepare_marking_text(name, kind)
+    explicit = known_marking(text, kind)
+    if explicit:
+        return explicit
+    return best_marking_candidate(text, kind)
+
+
+def prepare_marking_text(name, kind):
+    text = re.sub(r"\((?:MAIN|CPU|FAN|CS|SN|PSU)[^)]*\)", " ", name.upper())
     if kind in (LED, None):
-        t = re.sub(r"\d+(?:\.\d+)?MA(?=LTST-|KPT-|KPH|SML-|APFA|\d{2}-\d+)", " ", t)
+        text = re.sub(r"\d+(?:\.\d+)?MA(?=LTST-|KPT-|KPH|SML-|APFA|\d{2}-\d+)", " ", text)
     if kind == CONNECTOR:
-        t = re.sub(r"\bP/N\s*", " ", t)
-        t = re.sub(r"СЕРИЯ\s+\S+", " ", t)
-        t = CONTACT_MIX.sub(" ", t)
-        t = re.sub(r"\b\d+(?:[.,]\d+)?A/?\d+(?:[.,]\d+)?V\b", " ", t)
+        text = re.sub(r"\bP/N\s*", " ", text)
+        text = re.sub(r"СЕРИЯ\s+\S+", " ", text)
+        text = CONTACT_MIX.sub(" ", text)
+        text = re.sub(r"\b\d+(?:[.,]\d+)?A/?\d+(?:[.,]\d+)?V\b", " ", text)
+    return text
+
+
+def known_marking(text, kind):
     if kind in (CONNECTOR, IC, None):
         explicit = re.search(
             r"\b(?:[PC]HU-\d+|USBB-\dJ|WNMECOO-[A-Z0-9-]+|1782A\dBF\d+A|HHN-E?PROM|HHN-EEPROM|110\d{7}AEE|АС-\d{2})\b",
-            t,
+            text,
         )
         if explicit:
             return explicit[0]
-        if re.search(r"\bH3\s+ALLWINNER\b", t):
+        if re.search(r"\bH3\s+ALLWINNER\b", text):
             return "H3"
     # Отдельные серии начинаются с обозначения интерфейса или корпуса.
     specific = re.search(
         r"\b(?:USB25\d{2}[A-Z]?-[A-Z0-9/-]+|LIS[23]DH[A-Z]+|PSOT\d+C(?:-[A-Z0-9-]+)?|SMA\dJ\d+[A-Z]+|ESD\d{4}[A-Z][A-Z0-9]+|CDSOT\d+-[A-Z0-9]+|SMF\d+C\.TCT|USB-A\d[A-Z0-9]+-[A-Z0-9]+|К?\d{4}В[АЕК]\d+[A-Z]*|\d{10,12}A)\b",
-        t,
+        text,
     )
     if specific:
         return specific[0]
     if kind in (IC, LED, None):
-        code = re.search(r"\b(?:\d{6,}-\d{1,3}|\d{4}_\d{3}_\d{5})\b", t)
+        code = re.search(r"\b(?:\d{6,}-\d{1,3}|\d{4}_\d{3}_\d{5})\b", text)
         if code:
             return code[0]
+    return None
+
+
+def best_marking_candidate(text, kind):
+    """При равном весе выбираем более раннее обозначение в строке."""
     candidates = []
-    for m in MODEL.finditer(t):
+    for m in MODEL.finditer(text):
         part = m[1].rstrip(".")
         if kind in (CONNECTOR, None) and NUMERIC_PART.fullmatch(part) and sum(c.isdigit() for c in part) >= 6:
             candidates.append((len(part) + 8, -m.start(), part))
@@ -361,7 +507,7 @@ def extract_marking(name, kind=None):
             or re.match(r"^\d+(?:\.\d+)?[AV](?:DFN|QFN|SOT)", part)
         ):
             continue
-        if part.endswith("ADJ") and not part.endswith("-ADJ") and "BUCK" in t:
+        if part.endswith("ADJ") and not part.endswith("-ADJ") and "BUCK" in text:
             part = part[:-3]
         digits = sum(c.isdigit() for c in part)
         if (
@@ -371,209 +517,6 @@ def extract_marking(name, kind=None):
         weight = min(len(part), 14) + min(digits, 6) + 4 * bool(re.search(r"[A-Z]\d\d", part))
         candidates.append((weight, -m.start(), part))
     return max(candidates)[2] if candidates else None
-
-
-DESCRIPTIVE = {
-    CONNECTOR: "interface contacts contact_mix rows pitch ports design mount mounting_code orientation height dimensions gender current voltage".split(),
-    DIODE: "design voltage current power package protection".split(),
-    TRANSISTOR: "design channel voltage current power package".split(),
-    LED: "color wavelength diameter intensity mount package voltage current".split(),
-    IC: "design package current capacity_bits channels".split(),
-}
-
-
-def measure(value, unit, scale=1):
-    return {"value": number(value, scale), "unit": unit}
-
-
-def connector_specs(t):
-    """Разводим контакты колодки, компоновку портов и число выводов корпуса."""
-    fields = {}
-    t = re.sub(r"(\bP\s*=?\s*\d+(?:[.,]\d+)?)(?=H\d)", r"\1 ", t)
-    family = re.search(
-        r"(?<!\w)(?:MICRO[- ]?FIT|MINI[- ]?FIT|MICRO[- ]?USB|MINI[- ]?USB|USB(?:[- ]?[23](?:\.0)?)?(?:[- ](?:TYPE[- ]?)?[ABC])?"
-        r"|RJ[- ]?\d{2}|QSFP(?:28|56|[-+]DD|\+)?|SFP(?:28|\+)?|OSFP|XFP|HDMI|M\.2(?:-[A-Z])?"
-        r"|DDR[345]?|PCI(?:E|X)?(?: ?X?\d+)?|SATA|BTB|DB-?\d+|D-SUB|SMA|SMB|MCX|FPC|FFC|ATX|JTAG|IDC|LVDS|AУДИО|АУДИО)(?!\w)",
-        t,
-    )
-    if family:
-        fields["interface"] = family[0]
-    elif re.search(r"\bHI POWER\b", t):
-        fields["interface"] = "HI POWER"
-    else:
-        other = re.search(
-            r"[СC]1[3456]\b|DISPLAY ?PORT|N-TYPE|ПРИКУРИВАТЕЛЯ|ТЕЛЕФОННЫЙ|HYBRID POWER|ПИТАНИЯ|СКОТЧЛОК", t
-        )
-        if other:
-            fields["interface"] = other[0]
-    mix = CONTACT_MIX.search(t)
-    if mix and mix[2] != mix[4]:
-        contacts = {mix[2]: int(mix[1]), mix[4]: int(mix[3])}
-        fields["contact_mix"] = f"{contacts['P']}P+{contacts['S']}S"
-        fields["contacts"] = str(sum(contacts.values()))
-    if mounting := re.search(r"\bPIP\d+SP\d+(?:[.,]\d+)?\b", t):
-        fields["mounting_code"] = mounting[0].replace(",", ".")
-    if re.search(r"\bOFFSET\b", t):
-        fields["design"] = "OFFSET"
-    dims = re.search(r"\b\d+[.,]\d+\s*[XХ×]\s*\d+[.,]\d+(?:[XХ×]\d+)?(?=\s*(?:ММ|MM))", t)
-    if dims:
-        fields["dimensions"] = re.sub(r"\s*[XХ×]\s*", " × ", dims[0].replace(",", "."))
-    gender = re.search(r"\b(?:FEMALE|MALE|ГНЕЗДОВОЙ|ШТЫРЕВАЯ)\b|N-TYPE\([MF]\)", t)
-    if gender:
-        fields["gender"] = gender[0]
-    design = re.search(
-        r"\b(?:КЛЕММНИК|ВИЛКА|ГНЕЗДО|PIN HEADER|HEADER BOX|BOX HEADER|CAGE|PIN STICK|RCPT|HEADER|JACK|ШТЕКЕР)\b",
-        t,
-    )
-    if design:
-        fields["design"] = design[0]
-    for key, pattern in (
-        ("pitch", r"(?:\bШАГ(?:ОМ)?\s*[:=]?\s*|\bP\s*=?\s*)(\d+(?:[.,]\d+)?)\s*(?:ММ|MM)?(?=H\d|[^\w.,]|$)"),
-        ("height", r"\bH\s*=?\s*(\d+(?:[.,]\d+)?)\s*(?:ММ|MM)?(?!\w|[.,]\d)"),
-    ):
-        match = re.search(pattern, t)
-        if match:
-            fields[key] = measure(match[1], "mm")
-    ports = re.search(r"(\d+)\s*(?:PORTS?|ПОРТ(?:А|ОВ)?)\b", t)
-    layout = re.search(r"(?<![\w.,])(\d+)\s*[XХ×]\s*(\d+)P?(?!\w|[.,]\d|\s*(?:MM|ММ))", t)
-    header = re.search(r"\b(\d+)PX(\d+)R\b", t)
-    pins = re.search(r"\b(\d+)[- ]*(?:PINS?|ПИН(?:А|ОВ)?|КОНТАКТ(?:А|ОВ)?|P)(?!\w)", t)
-    modular = re.search(r"\b(\d+)P(\d+)C\b", t)
-    if ports:
-        fields["ports"] = ports[1]
-    if modular:
-        fields["contacts"] = modular[2]
-    if header:
-        fields.update(rows=header[2], contacts=str(int(header[1]) * int(header[2])))
-    elif layout and re.search(r"RJ|SFP|CAGE|OSFP|USB|XFP", t):
-        fields.setdefault("ports", str(int(layout[1]) * int(layout[2])))
-    elif layout and ("pitch" in fields or re.search("ВИЛКА|КЛЕММНИК|HEADER|PIN", t)):
-        fields.update(rows=layout[1], contacts=str(int(layout[1]) * int(layout[2])))
-    elif pins:
-        fields.setdefault("contacts", pins[1])
-    mount = re.search(r"\b(SMD|SMT|THT|DIP|PIP|PRESS[- ]FIT)(?=\d|\b)", t)
-    if mount:
-        fields["mount"] = mount[1]
-    angle = re.search(r"\b(90|180)(?:[MF]|°)?\b|УГЛОВ|ПРЯМОЙ|ВЕРТИКАЛЬН|ГОРИЗОНТАЛЬН", t)
-    if angle:
-        fields["orientation"] = (
-            angle[1] + "°"
-            if angle[1]
-            else {
-                "УГЛОВ": "угловой",
-                "ПРЯМОЙ": "прямой",
-                "ВЕРТИКАЛЬН": "вертикальный",
-                "ГОРИЗОНТАЛЬН": "горизонтальный",
-            }[angle[0]]
-        )
-    for key, suffix, unit in [("voltage", "[VВ]", "V"), ("current", "[AА]", "A")]:
-        value = re.search(r"(?<![\w.])(\d+(?:[.,]\d+)?)\s*" + suffix + r"\b", t)
-        if value:
-            fields[key] = measure(value[1], unit)
-    if ratings := re.search(r"\b(\d+(?:[.,]\d+)?)A/?(\d+(?:[.,]\d+)?)V\b", t):
-        fields.update(current=measure(ratings[1], "A"), voltage=measure(ratings[2], "V"))
-    return fields
-
-
-def electronic_specs(t, kind):
-    """Параметры без заводского номера полезны для поиска, но не доказывают взаимозаменяемость."""
-    fields = {}
-    package = re.search(
-        r"\b(?:(?:[HVTP]?QFN|V?SONP?|T?S?SOP|HSOP|SOIC|SOT|SOD|SO|SC|TO|DO|DFN|FCPBGA|POWERDI)(?:-CLIP)?-?\d[\w.-]*|SM[ABCС]|0402|0603|0805|0606|1608|1615|1208|2013|3010|1204)\b",
-        t,
-    )
-    if package:
-        fields["package"] = package[0]
-    for key, suffix, unit in [
-        ("voltage", "(?:DC)?[VВ]", "V"),
-        ("current", "[AА]", "A"),
-        ("power", "(?:W|ВТ)", "W"),
-    ]:
-        if key not in DESCRIPTIVE[kind]:
-            continue
-        match = re.search(r"(?<![\w./])(?<!\d,)(\d+(?:[.,]\d+)?)\s*(МК|[MUМΜ]?)" + suffix + r"(?!\w)", t)
-        if match:
-            scale = {"М": ".001", "M": ".001", "МК": ".000001", "U": ".000001", "Μ": ".000001"}.get(
-                match[2], "1"
-            )
-            fields[key] = measure(match[1], unit, Decimal(scale))
-    if kind == LED:
-        waves = re.findall(r"(\d{3})\s*(?:НМ|NM)\b", t)
-        if waves:
-            fields["wavelength"] = {"value": "/".join(waves), "unit": "nm"}
-        colors = re.findall("КРАСН|ЗЕЛ[ЕЁ]Н|Ж[ЕЁ]ЛТ|СИНИ|ГОЛУБ|БЕЛЫ|ОРАНЖЕВ", t)
-        if colors:
-            fields["color"] = "/".join(
-                {
-                    "КРАСН": "красный",
-                    "ЗЕЛЕН": "зелёный",
-                    "ЖЕЛТ": "жёлтый",
-                    "СИНИ": "синий",
-                    "ГОЛУБ": "голубой",
-                    "БЕЛЫ": "белый",
-                    "ОРАНЖЕВ": "оранжевый",
-                }[c.replace("Ё", "Е")]
-                for c in colors
-            )
-        for key, pattern, unit in (
-            ("diameter", r"\b(\d+)\s*(?:ММ|MM)\b", "mm"),
-            ("intensity", r"\b(\d+(?:-\d+)?)\s*(?:МКД|MCD)\b", "mcd"),
-        ):
-            m = re.search(pattern, t)
-            if m:
-                fields[key] = {"value": m[1], "unit": unit}
-        mount = re.search(r"\b(?:SMD|THT|SMT)\b", t)
-        if mount:
-            fields["mount"] = mount[0]
-    else:
-        design = re.search(
-            r"ШОТТКИ|SCHOTTKY|СТАБИЛИТРОН|ВЫПРЯМИТЕЛЬНЫЙ|TVS|СУПРЕССОР|ЭСР|ПОЛЕВОЙ|БИПОЛЯРНЫЙ|MOSFET|FET|EEPROM|DDR[L]?[345]|LDO|PWM BUCK|SUPERVISORY|UNDER-VOLTAGE-SENSOR|LINEAR REGULATOR",
-            t,
-        )
-        if design:
-            fields["design"] = design[0]
-        if kind == TRANSISTOR:
-            channel = re.search(r"\b([NP])[- ]\s*(?:CH|КАНАЛ)|\b(NPN|PNP)\b", t)
-            if channel:
-                fields["channel"] = channel[1] or channel[2]
-        if kind == DIODE:
-            kv = re.search(r"(\d+(?:/\d+)?)\s*КВ\b", t)
-            if kv:
-                fields["protection"] = {"value": kv[1], "unit": "kV"}
-        if kind == IC:
-            bits = re.search(r"(\d+)\s*(КБИТ|MB|BIT)\b", t)
-            if bits:
-                fields["capacity_bits"] = bits[0]
-            channels = re.search(r"(\d+)\s*(?:CHANNEL|КАНАЛ)", t)
-            if channels:
-                fields["channels"] = channels[1]
-    return fields
-
-
-def parse_marked_component(name, kind):
-    fields = {"kind": kind}
-    model = extract_marking(name, kind)
-    if model:
-        fields["marking"] = model
-    elif kind == CONNECTOR:
-        fields.update(connector_specs(name.upper()))
-    else:
-        fields.update(electronic_specs(name.upper(), kind))
-    return fields
-
-
-def with_marking(row):
-    # Для старых записей используем временное представление до подтверждения.
-    saved = row.get("specs", {})
-    if saved.get("kind") == CONNECTOR and CONTACT_MIX.fullmatch(saved.get("marking", "")):
-        return {**row, "specs": parse_marked_component(row["name"], CONNECTOR)}
-    if not saved:
-        kind = marking_family(row["name"])
-        if kind and not quartz_kind(row["name"]):
-            fields = parse_marked_component(row["name"], kind)
-            if "marking" in fields:
-                return {**row, "specs": fields}
-    return row
 
 
 # У пассивных компонентов модель иногда указана вместо номинала.
@@ -594,24 +537,24 @@ def passive_model(title, kind):
 
 
 def named_passive(title):
-    passive = quartz_kind(title) or (
-        "Дроссель"
-        if re.search(token(COIL), title.upper())
-        else "Предохранитель"
-        if re.search(token(FUSE), title.upper())
-        else None
-    )
-
-    if title.upper().startswith("РЕЗИСТОР ПЕРЕМЕННЫЙ"):
+    text = title.upper()
+    passive = quartz_kind(title)
+    if not passive:
+        if re.search(token(COIL), text):
+            passive = "Дроссель"
+        elif re.search(token(FUSE), text):
+            passive = "Предохранитель"
+    if text.startswith("РЕЗИСТОР ПЕРЕМЕННЫЙ"):
         passive = "Резистор"
     model = passive_model(title, passive)
     if model and not re.search(
-        r"(?<!\w)\d+(?:[.,]\d+)?\s*(?:[MK]?HZ|[МК]?ГЦ|[UN]H|МКГН|[АA])\b", title.upper().replace(model, "")
+        r"(?<!\w)\d+(?:[.,]\d+)?\s*(?:[MK]?HZ|[МК]?ГЦ|[UN]H|МКГН|[АA])\b", text.replace(model, "")
     ):
         return passive, model
 
 
 def query_marking(title):
+    """Поиск допускает отдельную модель без семейства, например STM32F103C8T6."""
     if pair := named_passive(title):
         return pair
     family = marking_family(title)
@@ -626,6 +569,254 @@ def query_marking(title):
     return family, extract_marking(title, family)
 
 
+# Характеристики компонентов без явной маркировки
+
+DESCRIPTIVE = {
+    CONNECTOR: "interface contacts contact_mix rows pitch ports design mount mounting_code orientation height dimensions gender current voltage".split(),
+    DIODE: "design voltage current power package protection".split(),
+    TRANSISTOR: "design channel voltage current power package".split(),
+    LED: "color wavelength diameter intensity mount package voltage current".split(),
+    IC: "design package current capacity_bits channels".split(),
+}
+
+
+def measure(value, unit, scale=1):
+    return {"value": number(value, scale), "unit": unit}
+
+
+def connector_specs(text):
+    """Разводим контакты колодки, компоновку портов и число выводов корпуса."""
+    fields = {}
+    text = re.sub(r"(\bP\s*=?\s*\d+(?:[.,]\d+)?)(?=H\d)", r"\1 ", text)
+    parse_connector_interface(text, fields)
+    parse_connector_construction(text, fields)
+    parse_connector_contacts(text, fields)
+    parse_connector_mounting(text, fields)
+    parse_connector_ratings(text, fields)
+    return fields
+
+
+def parse_connector_interface(text: str, fields: dict) -> None:
+    family = re.search(
+        r"(?<!\w)(?:MICRO[- ]?FIT|MINI[- ]?FIT|MICRO[- ]?USB|MINI[- ]?USB|USB(?:[- ]?[23](?:\.0)?)?(?:[- ](?:TYPE[- ]?)?[ABC])?"
+        r"|RJ[- ]?\d{2}|QSFP(?:28|56|[-+]DD|\+)?|SFP(?:28|\+)?|OSFP|XFP|HDMI|M\.2(?:-[A-Z])?"
+        r"|DDR[345]?|PCI(?:E|X)?(?: ?X?\d+)?|SATA|BTB|DB-?\d+|D-SUB|SMA|SMB|MCX|FPC|FFC|ATX|JTAG|IDC|LVDS|AУДИО|АУДИО)(?!\w)",
+        text,
+    )
+    if family:
+        fields["interface"] = family[0]
+    elif re.search(r"\bHI POWER\b", text):
+        fields["interface"] = "HI POWER"
+    else:
+        other = re.search(
+            r"[СC]1[3456]\b|DISPLAY ?PORT|N-TYPE|ПРИКУРИВАТЕЛЯ|ТЕЛЕФОННЫЙ|HYBRID POWER|ПИТАНИЯ|СКОТЧЛОК", text
+        )
+        if other:
+            fields["interface"] = other[0]
+
+
+def parse_connector_construction(text: str, fields: dict) -> None:
+    mix = CONTACT_MIX.search(text)
+    if mix and mix[2] != mix[4]:
+        contacts = {mix[2]: int(mix[1]), mix[4]: int(mix[3])}
+        fields["contact_mix"] = f"{contacts['P']}P+{contacts['S']}S"
+        fields["contacts"] = str(sum(contacts.values()))
+    if mounting := re.search(r"\bPIP\d+SP\d+(?:[.,]\d+)?\b", text):
+        fields["mounting_code"] = mounting[0].replace(",", ".")
+    if re.search(r"\bOFFSET\b", text):
+        fields["design"] = "OFFSET"
+    dims = re.search(r"\b\d+[.,]\d+\s*[XХ×]\s*\d+[.,]\d+(?:[XХ×]\d+)?(?=\s*(?:ММ|MM))", text)
+    if dims:
+        fields["dimensions"] = re.sub(r"\s*[XХ×]\s*", " × ", dims[0].replace(",", "."))
+    gender = re.search(r"\b(?:FEMALE|MALE|ГНЕЗДОВОЙ|ШТЫРЕВАЯ)\b|N-TYPE\([MF]\)", text)
+    if gender:
+        fields["gender"] = gender[0]
+    design = re.search(
+        r"\b(?:КЛЕММНИК|ВИЛКА|ГНЕЗДО|PIN HEADER|HEADER BOX|BOX HEADER|CAGE|PIN STICK|RCPT|HEADER|JACK|ШТЕКЕР)\b",
+        text,
+    )
+    if design:
+        fields["design"] = design[0]
+    for key, pattern in (
+        ("pitch", r"(?:\bШАГ(?:ОМ)?\s*[:=]?\s*|\bP\s*=?\s*)(\d+(?:[.,]\d+)?)\s*(?:ММ|MM)?(?=H\d|[^\w.,]|$)"),
+        ("height", r"\bH\s*=?\s*(\d+(?:[.,]\d+)?)\s*(?:ММ|MM)?(?!\w|[.,]\d)"),
+    ):
+        match = re.search(pattern, text)
+        if match:
+            fields[key] = measure(match[1], "mm")
+
+
+def parse_connector_contacts(text: str, fields: dict) -> None:
+    ports = re.search(r"(\d+)\s*(?:PORTS?|ПОРТ(?:А|ОВ)?)\b", text)
+    layout = re.search(r"(?<![\w.,])(\d+)\s*[XХ×]\s*(\d+)P?(?!\w|[.,]\d|\s*(?:MM|ММ))", text)
+    header = re.search(r"\b(\d+)PX(\d+)R\b", text)
+    pins = re.search(r"\b(\d+)[- ]*(?:PINS?|ПИН(?:А|ОВ)?|КОНТАКТ(?:А|ОВ)?|P)(?!\w)", text)
+    modular = re.search(r"\b(\d+)P(\d+)C\b", text)
+    if ports:
+        fields["ports"] = ports[1]
+    if modular:
+        fields["contacts"] = modular[2]
+    if header:
+        fields.update(rows=header[2], contacts=str(int(header[1]) * int(header[2])))
+    elif layout and re.search(r"RJ|SFP|CAGE|OSFP|USB|XFP", text):
+        fields.setdefault("ports", str(int(layout[1]) * int(layout[2])))
+    elif layout and ("pitch" in fields or re.search("ВИЛКА|КЛЕММНИК|HEADER|PIN", text)):
+        fields.update(rows=layout[1], contacts=str(int(layout[1]) * int(layout[2])))
+    elif pins:
+        fields.setdefault("contacts", pins[1])
+
+
+def parse_connector_mounting(text: str, fields: dict) -> None:
+    mount = re.search(r"\b(SMD|SMT|THT|DIP|PIP|PRESS[- ]FIT)(?=\d|\b)", text)
+    if mount:
+        fields["mount"] = mount[1]
+    angle = re.search(r"\b(90|180)(?:[MF]|°)?\b|УГЛОВ|ПРЯМОЙ|ВЕРТИКАЛЬН|ГОРИЗОНТАЛЬН", text)
+    if angle:
+        fields["orientation"] = (
+            angle[1] + "°"
+            if angle[1]
+            else {
+                "УГЛОВ": "угловой",
+                "ПРЯМОЙ": "прямой",
+                "ВЕРТИКАЛЬН": "вертикальный",
+                "ГОРИЗОНТАЛЬН": "горизонтальный",
+            }[angle[0]]
+        )
+
+
+def parse_connector_ratings(text: str, fields: dict) -> None:
+    for key, suffix, unit in [("voltage", "[VВ]", "V"), ("current", "[AА]", "A")]:
+        value = re.search(r"(?<![\w.])(\d+(?:[.,]\d+)?)\s*" + suffix + r"\b", text)
+        if value:
+            fields[key] = measure(value[1], unit)
+    if ratings := re.search(r"\b(\d+(?:[.,]\d+)?)A/?(\d+(?:[.,]\d+)?)V\b", text):
+        fields.update(current=measure(ratings[1], "A"), voltage=measure(ratings[2], "V"))
+
+
+def electronic_specs(text, kind):
+    """Параметры без заводского номера полезны для поиска, но не доказывают взаимозаменяемость."""
+    fields = {}
+    package = re.search(
+        r"\b(?:(?:[HVTP]?QFN|V?SONP?|T?S?SOP|HSOP|SOIC|SOT|SOD|SO|SC|TO|DO|DFN|FCPBGA|POWERDI)(?:-CLIP)?-?\d[\w.-]*|SM[ABCС]|0402|0603|0805|0606|1608|1615|1208|2013|3010|1204)\b",
+        text,
+    )
+    if package:
+        fields["package"] = package[0]
+    for key, suffix, unit in [
+        ("voltage", "(?:DC)?[VВ]", "V"),
+        ("current", "[AА]", "A"),
+        ("power", "(?:W|ВТ)", "W"),
+    ]:
+        if key not in DESCRIPTIVE[kind]:
+            continue
+        match = re.search(r"(?<![\w./])(?<!\d,)(\d+(?:[.,]\d+)?)\s*(МК|[MUМΜ]?)" + suffix + r"(?!\w)", text)
+        if match:
+            scale = {"М": ".001", "M": ".001", "МК": ".000001", "U": ".000001", "Μ": ".000001"}.get(
+                match[2], "1"
+            )
+            fields[key] = measure(match[1], unit, Decimal(scale))
+    if kind == LED:
+        parse_led_specs(text, fields)
+    else:
+        parse_semiconductor_specs(text, kind, fields)
+    return fields
+
+
+def parse_led_specs(text: str, fields: dict) -> None:
+    waves = re.findall(r"(\d{3})\s*(?:НМ|NM)\b", text)
+    if waves:
+        fields["wavelength"] = {"value": "/".join(waves), "unit": "nm"}
+    colors = re.findall("КРАСН|ЗЕЛ[ЕЁ]Н|Ж[ЕЁ]ЛТ|СИНИ|ГОЛУБ|БЕЛЫ|ОРАНЖЕВ", text)
+    if colors:
+        fields["color"] = "/".join(
+            {
+                "КРАСН": "красный",
+                "ЗЕЛЕН": "зелёный",
+                "ЖЕЛТ": "жёлтый",
+                "СИНИ": "синий",
+                "ГОЛУБ": "голубой",
+                "БЕЛЫ": "белый",
+                "ОРАНЖЕВ": "оранжевый",
+            }[c.replace("Ё", "Е")]
+            for c in colors
+        )
+    for key, pattern, unit in (
+        ("diameter", r"\b(\d+)\s*(?:ММ|MM)\b", "mm"),
+        ("intensity", r"\b(\d+(?:-\d+)?)\s*(?:МКД|MCD)\b", "mcd"),
+    ):
+        m = re.search(pattern, text)
+        if m:
+            fields[key] = {"value": m[1], "unit": unit}
+    mount = re.search(r"\b(?:SMD|THT|SMT)\b", text)
+    if mount:
+        fields["mount"] = mount[0]
+
+
+def parse_semiconductor_specs(text: str, kind: str, fields: dict) -> None:
+    design = re.search(
+        r"ШОТТКИ|SCHOTTKY|СТАБИЛИТРОН|ВЫПРЯМИТЕЛЬНЫЙ|TVS|СУПРЕССОР|ЭСР|ПОЛЕВОЙ|БИПОЛЯРНЫЙ|MOSFET|FET|EEPROM|DDR[L]?[345]|LDO|PWM BUCK|SUPERVISORY|UNDER-VOLTAGE-SENSOR|LINEAR REGULATOR",
+        text,
+    )
+    if design:
+        fields["design"] = design[0]
+    if kind == TRANSISTOR:
+        channel = re.search(r"\b([NP])[- ]\s*(?:CH|КАНАЛ)|\b(NPN|PNP)\b", text)
+        if channel:
+            fields["channel"] = channel[1] or channel[2]
+    if kind == DIODE:
+        kv = re.search(r"(\d+(?:/\d+)?)\s*КВ\b", text)
+        if kv:
+            fields["protection"] = {"value": kv[1], "unit": "kV"}
+    if kind == IC:
+        bits = re.search(r"(\d+)\s*(КБИТ|MB|BIT)\b", text)
+        if bits:
+            fields["capacity_bits"] = bits[0]
+        channels = re.search(r"(\d+)\s*(?:CHANNEL|КАНАЛ)", text)
+        if channels:
+            fields["channels"] = channels[1]
+
+
+def parse_marked_component(name, kind):
+    fields = {"kind": kind}
+    model = extract_marking(name, kind)
+    if model:
+        fields["marking"] = model
+    elif kind == CONNECTOR:
+        fields.update(connector_specs(name.upper()))
+    else:
+        fields.update(electronic_specs(name.upper(), kind))
+    return fields
+
+
+# Результат разбора и совместимость с сохранёнными записями
+
+
+def build_specs(fields: dict) -> dict:
+    """Добавить единицы измерения только к размерным полям."""
+    return {
+        key: {"value": value, "unit": UNITS[key]} if key in UNITS else value for key, value in fields.items()
+    }
+
+
+def remaining_text(context: ParseContext) -> str:
+    return re.sub(r"[\s,|;]+", " ", context.remaining_text).strip()
+
+
+def with_marking(row):
+    # Для старых записей используем временное представление до подтверждения.
+    saved = row.get("specs", {})
+    if saved.get("kind") == CONNECTOR and CONTACT_MIX.fullmatch(saved.get("marking", "")):
+        return {**row, "specs": parse_marked_component(row["name"], CONNECTOR)}
+    if not saved:
+        kind = marking_family(row["name"])
+        if kind and not quartz_kind(row["name"]):
+            fields = parse_marked_component(row["name"], kind)
+            if "marking" in fields:
+                return {**row, "specs": fields}
+    return row
+
+
+# Обработчики пассивных компонентов принимают ctx, обработчики CHIPS — имя и семейство.
 PARSERS = {
     "Кварцевый генератор": parse_quartz,
     "Кварцевый резонатор": parse_quartz,
@@ -636,109 +827,3 @@ PARSERS = {
     "Ферритовая бусина": parse_bead,
 }
 PARSERS.update({k: parse_marked_component for k in CHIPS})
-
-
-def prepare_context(description: str) -> Context:
-    """Нормализуем только рабочую строку. В JSON сохраняется исходное название."""
-    # До upper() отличаем миллиомы (мОм) от мегаомов (МОм).
-    rest = re.sub(r"(?<=\d)\s*[mм](?=(?i:ohms?\b|Ω|Ом))", "milli", description, flags=0).upper()
-    rest = re.sub(r",\s*R\s*$", "", rest)
-    rest = re.sub(r"(OHMS?|ОМ|Ω)(?=\d+(?:[.,]\d+)?%)", r"\1 ", rest)
-    rest = rest.replace("MAX ECHO", "MAXECHO")
-    rest = re.sub(r"\b3296W\b", "", rest)
-    rest = re.sub(r"\b([KКMМ])\s+(OHMS?|ОМ)\b", r"\1\2", rest)
-    rest = re.sub(r"(MHZ|МГЦ)(?=\d)", r"\1 ", rest)
-    # В RES,THK,0402,100K запятая отделяет корпус от номинала.
-    rest = re.sub(r"\b(RES,THK,\d{4},)(\d+(?:\.\d+)?)(?=,\d+(?:\.\d+)?%)", r"\1\2OHM", rest)
-    rest = re.sub(r"\b(" + "|".join(SIZES) + r"),(?=\d)", r"\1 ", rest)
-    quartz = quartz_kind(rest.strip())
-    if quartz:
-        rest = re.sub(r"(?<!\w)(\d+[.,]\d+)K(?=\s+[+±-])", r"\1KHZ", rest)
-        rest = re.sub(r"(PF|ПФ|PPM|PPB|MHZ|МГЦ|[PF]S|(?<=\d)[VВ])(?=\d|LVPECL|LVCMOS|LVDS)", r"\1 ", rest)
-    # Убираем пробел между знаком и нижней границей ТКС.
-    rest = re.sub(r"(?<!\w)-\s+(?=\d+~[+-]?\d+\s*PPM)", "-", rest)
-
-    # Разделяем слитную запись мощности и ТКС до извлечения ваттов.
-    rest = re.sub(r"(?<=W)(?=\d+\s*[PР][PР][MМ])", " ", rest)
-    rest = re.sub(r"^RES,MTL,(\d{4})[ ,](\d+(?:\.\d+)?),(?=\d+%)", r"RES \1 \2OHM ", rest)
-    rest = re.sub(r"^RES,WALSIN(?=\d+ OHM)", "RES WALSIN ", rest)
-    rest = re.sub(r"^IND,FB,(\d{4})[ ,](\d+),(?=\d+%)", r"BEAD \1 \2OHM ", rest)
-    rest = re.sub(r"(?<=\d)\s*MHZEE\b", "MHZ", rest)
-    if quartz:
-        rest = re.sub(r"\bFC-12M\b", " ", rest)
-    if "AL-POLY" in rest:
-        rest = re.sub(r"(\d+)MOHM\b", r"\1MILLIOHM", rest)
-        rest = re.sub(r"(\dV)(?=\d)", r"\1 ", rest)
-    ctx = Context(rest)
-    ctx.quartz = quartz
-    return ctx
-
-
-def parse_common(ctx: Context) -> None:
-    """Частота и другие общие параметры нужны до выбора специализированного парсера."""
-    consume = ctx.consume
-    consume(
-        NUM + r"\s*(МГЦ|MHZ|KHZ|КГЦ|HZ|ГЦ)",
-        "frequency",
-        lambda m: number(m[1], 10**6 if m[2][0] in "МM" else 1000 if m[2][0] in "KК" else 1),
-    )
-    consume(NUM + r"\s*([МM]?)[AА]", "current", lambda m: number(m[1], Decimal(".001") if m[2] else 1))
-    consume(r"(?:±|\+/-)?\s*" + NUM + r"\s*%", "tolerance", lambda m: number(m[1]))
-    consume(NUM + r"\s*[VВ]", "voltage", lambda m: number(m[1]))
-    consume(
-        r"(\d+)/([1-9]\d*)\s*(?:W|ВТ)",
-        "power",
-        lambda m: number(str(Decimal(m[1]) / Decimal(m[2]))),
-    )
-    consume(NUM + r"\s*(?:MW|МВТ)", "power", lambda m: number(m[1], Decimal(".001")))
-    consume(NUM + r"\s*(?:W|ВТ)", "power", lambda m: number(m[1]))
-
-
-def parse(line, *, extract_pn=True):
-    """Для выгрузки с отдельной колонкой PN вызывается с extract_pn=False."""
-    raw = line.strip(" |\t\r\n")
-    prefix = re.match(
-        r"^(\d{5,})(?=\s|$)(?!\s+(?:(?:МК|[PПNНUΜMМ]?)[FФ]|[KКMМ]?(?:OHMS?|ОМ|Ω)|[ВVW]|ВТ|%)(?!\w))",
-        raw.upper(),
-    )
-    pn = prefix[1] if extract_pn and prefix and prefix[1] not in SIZES else ""
-    title = raw[len(pn) :].strip()
-    family = marking_family(title)
-    if family and not quartz_kind(title):
-        return {
-            "pn": pn,
-            "virtual": is_virtual(pn),
-            "name": raw,
-            "specs": parse_marked_component(title, family),
-            "unknown": "",
-        }
-    if pair := named_passive(title):
-        return {
-            "pn": pn,
-            "virtual": is_virtual(pn),
-            "name": raw,
-            "specs": {"kind": pair[0], "marking": pair[1]},
-            "unknown": "",
-        }
-    ctx = prepare_context(raw[len(pn) :])
-    parse_common(ctx)
-    consume = ctx.consume
-    kind = detect_kind(ctx)
-    if kind:
-        ctx.put("kind", kind)
-        PARSERS[kind](ctx)
-    if kind == "Резистор" and re.search(r"\b0603\s*\(0201\)", ctx.rest):
-        ctx.rest = ctx.rest.replace("(0201)", " ")
-        ctx.put("package_alt", "0201")
-    consume("|".join(SIZES), "package")
-    consume("|".join(MAKERS), "maker")
-    fields = ctx.fields
-    rest = ctx.rest
-    fields = {k: {"value": v, "unit": UNITS[k]} if k in UNITS else v for k, v in fields.items()}
-    return {
-        "pn": pn,
-        "virtual": is_virtual(pn),
-        "name": raw,
-        "specs": fields,
-        "unknown": re.sub(r"[\s,|;]+", " ", rest).strip(),
-    }

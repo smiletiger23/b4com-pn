@@ -2,7 +2,7 @@
 
 import re
 
-from .schema import FIELDS, comparable
+from .schema import FIELDS, PRIMARY, comparable
 
 DEFAULT_MODE = "missing"
 

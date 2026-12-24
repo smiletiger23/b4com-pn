@@ -22,6 +22,7 @@ from .schema import FIELDS, PRIMARY, comparable, is_virtual
 
 
 def search(rows, query):
+    """Отобрать записи по PN и точному совпадению всех переданных характеристик."""
     specs = comparable(query["specs"])
     pn = query["pn"]
     if not (specs or pn):
@@ -33,7 +34,8 @@ def search(rows, query):
     ]
 
 
-def key(specs):
+def catalog_key(specs):
+    """Группа поиска по типу и основной характеристике компонента."""
     kind = specs.get("kind")
     nominal = specs.get(PRIMARY.get(kind))
     if isinstance(nominal, str):
@@ -146,7 +148,7 @@ class Matcher:
         kind = specs.get("kind")
         if self.rules.get(kind, {}).get(PRIMARY.get(kind)) == "ignore":
             return (kind, None)
-        return key(specs) or ((kind, None) if kind else None)
+        return catalog_key(specs) or ((kind, None) if kind else None)
 
     def similar_descriptions(self, specs):
         """Только подсказки. Совпали хотя бы два поля, явных расхождений нет."""
