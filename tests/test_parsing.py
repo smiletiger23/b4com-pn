@@ -1,11 +1,27 @@
 import unittest
 
-from b4pn.domain import parse, search
+from b4pn.domain import parse, query_marking, search
 
 sample = "| 293233 3300PF 10% 25V X7R 0402,   MURATA,R |"
 
 
 class ParsingTests(unittest.TestCase):
+    def test_numeric_prefix_and_alternative_package(self):
+        row = parse("10000 Ом 0603 (0201) хвост")
+        self.assertEqual(row["pn"], "")
+        self.assertEqual(row["specs"]["resistance"], {"value": "10000", "unit": "Ω"})
+        self.assertEqual(row["specs"]["package"], "0603")
+        self.assertEqual(row["specs"]["package_alt"], "0201")
+        self.assertEqual(row["unknown"], "ХВОСТ")
+        self.assertEqual(parse("01005 10 Ом")["specs"]["package"], "01005")
+        self.assertEqual(parse("12345 Резистор 10К", extract_pn=False)["pn"], "")
+
+    def test_bare_model_is_searchable_without_assigning_a_family(self):
+        model = "STM32F103C8T6"
+        self.assertEqual(query_marking(model), (None, model))
+        self.assertEqual(parse(model)["unknown"], model)
+        self.assertEqual(parse("Микросхема " + model)["specs"]["marking"], model)
+
     def test_sample(self):
         r = parse(sample)
         self.assertEqual(r["pn"], "293233")
