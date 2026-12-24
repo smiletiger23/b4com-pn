@@ -13,10 +13,10 @@
 | Что меняем | Где смотреть | Основные тесты в tests/ |
 | --- | --- | --- |
 | Типы, единицы, подписи, поля сравнения и MPN | domain/schema.py | test_matching, test_parsing |
-| Извлечение параметров | domain/parser.py вызывает passive.py и markings.py. Допуск и статус определяет classification.py | test_parsing, test_catalog |
-| Порог, веса и сравнение | storage/preferences.py загружает настройки, domain/comparison.py проверяет и применяет их | test_options, test_matching |
+| Извлечение параметров | domain/parser.py извлекает характеристики и маркировки. Допуск и статус определяет classification.py | test_parsing, test_catalog |
+| Порог, веса и сравнение | storage/preferences.py загружает настройки, domain/comparison.py сравнивает поля и маркировки, domain/matching.py применяет порог поиска | test_options, test_matching |
 | Расшифровка MPN | web/decoder_adapter.py связывает каталог с библиотекой storage/mpn_rules.py. Алгоритмы в domain/mpn.py, обновление поставляемых правил в storage/release_data.py | test_mpn, test_mpn_rules, test_release_data |
-| Поиск | catalog/search.py и domain/markings.py | test_catalog, test_options |
+| Поиск | catalog/search.py использует индекс Markings из domain/matching.py | test_catalog, test_options |
 | Загрузка XLSX | excel_io.py и catalog/importer.py. Перед записью catalog/integrity.py проверяет расхождения | test_catalog, test_options |
 | Повторный разбор и группы замен | catalog/reparse.py и catalog/consolidation.py | test_catalog, test_consolidation |
 | Подбор по поставке | supply/jobs.py создаёт снимок, batch.py обходит книгу, matching.py загружает данные для domain/matching.py | test_supply_excel, test_matching |
@@ -41,10 +41,16 @@
 - Статические скрипты загружаются с defer в порядке index.html и используют общую область видимости. app.js объявляет общие функции, catalog.js отвечает за каталог, session.js за предпросмотр и восстановление, database.js за импорт и управление хранилищем. При добавлении скрипта обновите index.html и ASSETS в web/server.py.
 - Данные и ресурсы разделены. В EXE ресурсы читаются из каталога распаковки, пользовательские данные лежат рядом с исполняемым файлом. См. [структуру данных](data.md).
 
+## Как проследить разбор строки
+
+В [parser.py](../b4pn/domain/parser.py) начните с `parse()`. Она отделяет PN и передаёт описание в `parse_description()`. Если семейство или модель не определяют результат, `parse_by_parameters()` последовательно извлекает общие поля, вызывает обработчик типа и проверяет корпус и производителя. Остаток строки попадает в `unknown`.
+
+Для поиска по одному обозначению используйте `query_marking()`. Например, запрос `STM32F103C8T6` допускает поиск без семейства. При разборе строки каталога `parse()` оставляет такое обозначение в `unknown`. Границы модулей описаны в [ADR-0001](decisions/0001-component-parsing.md).
+
 ## Как расширить программу
 
 1. Для нового параметра добавьте подпись и единицу в domain/schema.py. В FIELDS включайте только параметры подбора. Для характеристик, доступных только в дешифраторе, используйте MPN_FIELDS_EXTRA, MPN_LABELS_EXTRA и MPN_UNITS_EXTRA.
-2. Добавьте положительные и неоднозначные примеры. Проверьте старые обозначения и отсутствие значения. Подбор использует также DESCRIPTIVE из markings.py. Отдельно проверьте загрузку существующих настроек и ручных правок.
+2. Добавьте положительные и неоднозначные примеры. Проверьте старые обозначения и отсутствие значения. Подбор использует также DESCRIPTIVE из domain/parser.py. Отдельно проверьте загрузку существующих настроек и ручных правок.
 3. Изменение парсера не даёт разрешения переписывать каталог. Импорт сохраняет прежние позиции, пересчёт выполняется отдельной операцией с предварительным просмотром.
 4. Запустите целевые тесты, затем python -m unittest discover -s tests и [сквозную проверку](../README.md#проверки). CI выполняет Ruff, тесты Python и проверку синтаксиса JS. Edge с контрольным каталогом выполняется локально.
 5. Новые ресурсы должны попадать в scripts/build_release.py и B4COM-PN.spec. Проверка временной папки в test_layout не создаёт EXE.
