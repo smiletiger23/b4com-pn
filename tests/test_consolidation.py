@@ -1,13 +1,16 @@
 import unittest
-from tempfile import TemporaryDirectory
-from pathlib import Path
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-import consolidation
-import pn
-from excel_io import Workbook, load_workbook
-from import_catalog import update_catalog
-from integrity import ImportWarning, reference, save_json
+from b4pn import domain as pn
+from b4pn.catalog import consolidation
+from b4pn.catalog.importer import update_catalog
+from b4pn.catalog.integrity import ImportWarning
+from b4pn.excel_io import Workbook, load_workbook
+from b4pn.storage.catalog import reference
+from b4pn.storage.json_io import read as read_json
+from b4pn.storage.json_io import save_json
 
 
 class Consolidation(unittest.TestCase):
@@ -27,37 +30,41 @@ class Consolidation(unittest.TestCase):
         return update_catalog(data, self.db, confirmation=token)
 
     def test_optional_fields(self):
-        rows = [dict(pn.parse("Резистор 4K7 " + suffix), pn=str(240001+i))
-                for i, suffix in enumerate(("1% 0402 YAGEO", "1% 0402", "1% 0402 MURATA", "5% 0402"))]
+        rows = [
+            dict(pn.parse("Резистор 4K7 " + suffix), name="Резистор 4K7 " + suffix, pn=str(240001 + i))
+            for i, suffix in enumerate(("1% 0402 YAGEO", "1% 0402", "1% 0402 MURATA", "5% 0402"))
+        ]
         save_json(self.db, rows)
         self.assertEqual(consolidation.groups(self.db), [])
         ignored = ["maker"]
-        group, = consolidation.groups(self.db, ignored)
+        (group,) = consolidation.groups(self.db, ignored)
         self.assertEqual(len(group["items"]), 3)
-        consolidation.manage(self.db, dict(action="set_target", key=group["key"],
-                                           previous=None, code="240001", ignored=ignored))
+        consolidation.manage(
+            self.db,
+            dict(action="set_target", key=group["key"], previous=None, code="240001", ignored=ignored),
+        )
         plan = dict(targets={group["key"]: "240001"}, ignored=ignored)
         self.assertTrue(consolidation.export(self.db, plan))
-        expanded, = consolidation.groups(self.db, ["maker", "tolerance"])
+        (expanded,) = consolidation.groups(self.db, ["maker", "tolerance"])
         self.assertEqual(len(expanded["items"]), 4)
         self.assertIsNone(expanded["target"])
         self.assertEqual(consolidation.groups(self.db), [])
-        self.assertEqual(pn.read(self.db), rows)
+        self.assertEqual(read_json(self.db), rows)
 
     def test_virtual_only(self):
-        rows = [dict(pn=code, name="ABC   xyz") for code in ("220000","240001","290002","290003")]
+        rows = [dict(pn=code, name="ABC   xyz") for code in ("220000", "240001", "290002", "290003")]
         rows[1]["name"] = "abc XYZ"
         save_json(self.db, rows)
-        group, = consolidation.groups(self.db)
+        (group,) = consolidation.groups(self.db)
         data = dict(action="set_target", key=group["key"], previous=None, code="220000")
         with self.assertRaises(ValueError):
             consolidation.manage(self.db, data)
         data["code"] = "290002"
         consolidation.manage(self.db, data)
-        expected = {group["key"]:data["code"]}
+        expected = {group["key"]: data["code"]}
         sheet = load_workbook(BytesIO(consolidation.export(self.db, expected))).active
         self.assertEqual(list(sheet.values)[1:], [("290002", "240001, 290003")])
-        self.assertEqual(pn.read(self.db), rows)
+        self.assertEqual(read_json(self.db), rows)
         save_json(self.db, rows[:-1])
         with self.assertRaises(ValueError):
             consolidation.export(self.db, expected)
@@ -66,25 +73,25 @@ class Consolidation(unittest.TestCase):
         self.assertEqual(consolidation.groups(self.db), [])
 
     def test_confirm_exact_changes(self):
-        initial = [["240001","Резистор 4K7"], ["220002","Резистор 4K7"]]
-        new = [["240001","Резистор 10 кОм"], ["220003","Резистор 4K7"]]
+        initial = [["240001", "Резистор 4K7"], ["220002", "Резистор 4K7"]]
+        new = [["240001", "Резистор 10 кОм"], ["220003", "Резистор 4K7"]]
         self.load(initial)
-        before = pn.read(self.db)
+        before = read_json(self.db)
         with self.assertRaises(ImportWarning) as warning:
             self.load(new)
         preview = warning.exception.preview
         self.assertEqual(preview["missing"], [initial[1]])
-        self.assertEqual(preview["changed"], [[*initial[0],new[0][1]]])
+        self.assertEqual(preview["changed"], [[*initial[0], new[0][1]]])
         token = preview["token"]
         with self.assertRaises(ImportWarning):
-            self.load(new[:1],token)
+            self.load(new[:1], token)
         with self.assertRaises(ValueError):
-            self.load(new + [new[0]],token)
-        self.assertEqual(before,pn.read(self.db))
-        result = self.load(new,token)
-        self.assertEqual(before,pn.read(self.db.parent/result["backup"]))
-        after = pn.read(self.db)
-        self.assertEqual(after,pn.read(reference(self.db)))
-        self.assertEqual([r["pn"] for r in after],["240001","220003"])
-        self.assertNotEqual(before[0]["specs"],after[0]["specs"])
-        self.assertEqual(self.load(new)["unchanged"],2)
+            self.load(new + [new[0]], token)
+        self.assertEqual(before, read_json(self.db))
+        result = self.load(new, token)
+        self.assertEqual(before, read_json(self.db.parent / result["backup"]))
+        after = read_json(self.db)
+        self.assertEqual(after, read_json(reference(self.db)))
+        self.assertEqual([r["pn"] for r in after], ["240001", "220003"])
+        self.assertNotEqual(before[0]["specs"], after[0]["specs"])
+        self.assertEqual(self.load(new)["unchanged"], 2)

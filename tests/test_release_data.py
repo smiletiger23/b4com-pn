@@ -1,19 +1,23 @@
 import json
-from pathlib import Path
 import tempfile
 import unittest
-from urllib.request import Request, urlopen
+from pathlib import Path
 from threading import Thread
+from urllib.request import Request, urlopen
 
-from data_paths import prepare
-from release_data import BUNDLED_RULES, merge_rules
-import webapp
+from b4pn.paths import prepare
+from b4pn.storage.release_data import BUNDLED_RULES, merge_rules
+from b4pn.web import server as webapp
 
 
 def rule(series, value="100"):
     return {
-        "manufacturer": "Example", "series": series, "kind": "Резистор",
-        "enabled": True, "revision": "fixture", "mode": "lookup",
+        "manufacturer": "Example",
+        "series": series,
+        "kind": "Резистор",
+        "enabled": True,
+        "revision": "fixture",
+        "mode": "lookup",
         "entries": {"001": {"resistance": value}},
     }
 
@@ -37,17 +41,23 @@ class ReleaseDataTests(unittest.TestCase):
             library = shared / "data/decoders/decoders.json"
             existing = {"mine": rule("Manual"), "edited": rule("Edited", "220")}
             write(library, existing)
-            write(local / BUNDLED_RULES, {
-                "new": rule("New"),
-                "edited": rule("Edited"),
-                "same-series": rule("manual"),
-            })
+            write(
+                local / BUNDLED_RULES,
+                {
+                    "new": rule("New"),
+                    "edited": rule("Edited"),
+                    "same-series": rule("manual"),
+                },
+            )
             with webapp.server(local_path=catalog) as server:
                 thread = Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 try:
-                    request = Request(server.url + "/api", data=b'{"action":"decoders","op":"list"}',
-                                      headers={"Content-Type": "application/json", "Origin": server.url})
+                    request = Request(
+                        server.url + "/api",
+                        data=b'{"action":"decoders","op":"list"}',
+                        headers={"Content-Type": "application/json", "Origin": server.url},
+                    )
                     with urlopen(request, timeout=5) as response:
                         rules = json.load(response)["rules"]
                 finally:
@@ -60,8 +70,9 @@ class ReleaseDataTests(unittest.TestCase):
             write(library, existing)
             write(local / BUNDLED_RULES, {"new": rule("New"), "another": rule("Another")})
             merge_rules(local / BUNDLED_RULES, library)
-            self.assertEqual(json.loads(library.read_text(encoding="utf-8")),
-                             {**existing, "another": rule("Another")})
+            self.assertEqual(
+                json.loads(library.read_text(encoding="utf-8")), {**existing, "another": rule("Another")}
+            )
 
     def test_invalid_bundle_keeps_library_intact(self):
         with tempfile.TemporaryDirectory() as folder:

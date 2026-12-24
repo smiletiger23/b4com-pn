@@ -1,0 +1,39 @@
+name: Application tests
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check Python imports and formatting
+        run: |
+          python -m pip install ruff==0.17.8
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m ruff check b4pn scripts tests webapp.py app_version.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m ruff format --check b4pn scripts tests webapp.py app_version.py
+      - name: Prepare Excel dependencies for the staging test
+        run: python -m zipfile -e xlsx_lib.zip .pack/excel
+      - run: python -B -X utf8 -m unittest discover -s tests
+      - run: python -B -X utf8 -m doctest docs/reuse.md
+      - name: Check JavaScript syntax
+        shell: pwsh
+        run: |
+          Get-ChildItem static/*.js, tests/*.cjs | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }

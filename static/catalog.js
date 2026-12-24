@@ -1,61 +1,7 @@
-// Общие функции интерфейса, вкладки и поиск по каталогу.
-
-const $ = id => document.getElementById(id)
-const appTitle = document.title
-const tabs = Array.from(document.querySelectorAll('[role=tab]'))
-
-function activateTab(active) {
-  $('side').hidden=true
-  if (active.id === "tabMPN") mpnOpen()
-  if (active.id === "tabVirtual") loadVirtualGroups()
-  if (active.id === "tabDB") { storageStatus(); loadMemory(); loadDiagnostics() }
-  for (const tab of tabs) {
-    const selected = tab === active
-    tab.setAttribute('aria-selected', String(selected))
-    tab.tabIndex = selected ? 0 : -1
-    $(tab.getAttribute('aria-controls')).hidden = !selected
-  }
-  document.title = appTitle + ' · ' + active.textContent.trim()
-}
-tabs.forEach((tab, i) => {
-  tab.onclick = () => activateTab(tab)
-  tab.onkeydown = e => {
-    const next = {
-      ArrowLeft: (i + tabs.length - 1) % tabs.length,
-      ArrowRight: (i + 1) % tabs.length,
-      Home: 0,
-      End: tabs.length - 1
-    } [e.key]
-    if (next === undefined) return
-    e.preventDefault();
-    activateTab(tabs[next]);
-    tabs[next].focus()
-  }
-})
 let page = 0,
   labels = {},
   serial = 0,
   timer
-
-function el(parent, tag, text, cls = '') {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  node.className = cls;
-  parent.append(node);
-  return node
-}
-async function api(data) {
-  const response = await fetch('/api', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(data)
-  })
-  const obj = await response.json()
-  if (!response.ok) throw Error(obj.error)
-  return obj
-}
 
 function showMarkingDiff(parent, diff) {
   const box = el(parent, 'div', '', 'markingDiff')
@@ -285,3 +231,109 @@ $('next').onclick = () => {
   scrollTo(0, 0)
 }
 $('close').onclick = () => $('modal').close()
+
+function condition(row){
+  const [key,value,op]=row.querySelectorAll('select')
+  const [start,end]=row.querySelectorAll('input')
+  const mode=op.value
+  op.disabled=!key.value
+  const bounds=['range','contains','<','>','<=','>='].includes(mode)
+  row.querySelector('.bounds').hidden=!bounds
+  start.placeholder=mode==='contains'?'Часть текста':'От · '+(labels[key.value]||'').split(', ').at(-1)
+  if(mode!=='range'&&mode!=='contains')start.placeholder='Значение · '+(labels[key.value]||'').split(', ').at(-1)
+  end.hidden=mode!=='range'
+  value.parentElement.hidden=bounds||['set','empty'].includes(mode)
+  value.multiple=mode==='in'
+  value.title=value.multiple?'Выберите несколько значений с Ctrl или Shift':'Значение характеристики'
+  if(mode==='=')return value.value
+  const arg=mode==='in'?[...value.selectedOptions].map(x=>x.value.slice(1)).filter(Boolean):bounds?start.value:value.value.slice(1)
+  return {op:mode,arg,end:end.value}
+}
+function refreshCondition(row,values){
+  const value=row.querySelectorAll('select')[1]
+  const c=condition(row)
+  fillValues(value,values,value.value)
+  if(c.op==='in'){
+    for(const v of c.arg)if(![...value.options].some(o=>o.value==='='+v))value.add(new Option(engineering(v)+' · 0','='+v))
+    for(const o of value.options)o.selected=c.arg.includes(o.value.slice(1))
+  }
+}
+function highlight(cell,query){
+  const words=query.trim().split(/\s+/).filter(Boolean)
+  if(!words.length)return
+  const re=new RegExp('('+words.map(w=>w.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')).join('|')+')','ig')
+  const parts=cell.textContent.split(re)
+  cell.replaceChildren()
+  parts.forEach((p,i)=>i%2?el(cell,'mark',p):cell.append(p))
+}
+function rememberUI(){
+  if(!ready)return
+  prefs={dark:$('dark').checked,compact:$('compact').checked,limit:$('pageSize').value,
+    kind:$('kind').value,virtual:$('virtual').value,query:$('query').value,sort,desc,
+    filters:filterRows().map(row=>[row.querySelector('select').value,condition(row)]).filter(([key])=>key)}
+  api({action:'interface',options:prefs}).catch(e=>$('parsed').textContent=e.message)
+}
+function theme(){
+  document.documentElement.classList.toggle('dark',$('dark').checked)
+  document.body.classList.toggle('compact',$('compact').checked)
+}
+function catalogTools(fields,data){
+  $('dbInfo').textContent=data.total.toLocaleString('ru')+' PN · '+$('updated').textContent
+  $('sortFields').replaceChildren()
+  function order(node,key){
+    if(!key){node.onclick=null;return}
+    node.title='Сортировать по столбцу'
+    node.setAttribute('aria-sort',sort!==key?'none':desc?'descending':'ascending')
+    node.onclick=()=>{desc=sort===key?!desc:false;sort=key;load()}
+  }
+  if(fields.length>1)for(const field of fields)order(el($('sortFields'),'button',labels[field]),field)
+  const keys=['pn','kind','name',fields.length===1?fields[0]:null,'virtual']
+  $('rows').closest('table').querySelectorAll('th').forEach((th,i)=>order(th,keys[i]))
+  resizers()
+  rememberUI()
+}
+function resizers(){
+  for(const th of document.querySelectorAll('th')){
+    if(th.querySelector('.handle'))continue
+    const grip=el(th,'span','','handle')
+    grip.title='Перетащите границу столбца'
+    grip.onclick=e=>e.stopPropagation()
+    grip.onpointerdown=e=>{
+      e.preventDefault()
+      const x=e.clientX,width=th.offsetWidth
+      grip.setPointerCapture(e.pointerId)
+      grip.onpointermove=ev=>{th.style.width=th.style.minWidth=Math.max(68,width+ev.clientX-x)+'px'}
+      grip.onlostpointercapture=()=>grip.onpointermove=null
+    }
+  }
+}
+async function initCatalog(){
+  try{prefs=await api({action:'interface'})}catch{prefs={}}
+  $('dark').checked=!!prefs.dark
+  $('compact').checked=!!prefs.compact
+  theme()
+  $('pageSize').value=prefs.limit||'50'
+  $('query').value=prefs.query||''
+  $('virtual').value=prefs.virtual||''
+  sort=prefs.sort||'';desc=!!prefs.desc
+  await load()
+  if(prefs.kind||prefs.filters?.length){
+    $('kind').value=prefs.kind||''
+    for(const [i,[key,rule]] of (prefs.filters||[]).entries()){
+      if(i)$('addFilter').click()
+      fillFields()
+      const row=filterRows().at(-1)
+      const [field,value,op]=row.querySelectorAll('select')
+      field.value=key;op.value=rule.op||'='
+      value.multiple=rule.op==='in'
+      const args=rule.op==='in'?rule.arg.map(v=>'='+v):[typeof rule==='string'?rule:'='+(rule.arg||'')]
+      for(const v of args)if(v)value.add(new Option(v,v,true,true))
+      const [a,b]=row.querySelectorAll('input')
+      a.value=rule.arg||'';b.value=rule.end||''
+    }
+    await load()
+  }
+  ready=true
+}
+$('pageSize').onchange=()=>{load();if(job)drawPreview()}
+$('dark').onchange=$('compact').onchange=()=>{theme();rememberUI()}
