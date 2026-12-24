@@ -22,6 +22,17 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(parse(model)["unknown"], model)
         self.assertEqual(parse("Микросхема " + model)["specs"]["marking"], model)
 
+    def test_resistance_field_depends_on_component_and_units(self):
+        for name in ("Дроссель 90 Ом 20 мОм", "Бусина 20 мОм 90 Ом"):
+            with self.subTest(name=name):
+                specs = parse(name)["specs"]
+                self.assertEqual(specs["impedance"], {"value": "90", "unit": "Ω"})
+                self.assertEqual(specs["dc_resistance"], {"value": "0.02", "unit": "Ω"})
+        capacitor = parse("Конденсатор 10 мкФ 20 мОм")
+        self.assertEqual(capacitor["specs"]["esr"], {"value": "0.02", "unit": "Ω"})
+        with self.assertRaisesRegex(ValueError, "Смешаны ёмкость и сопротивление"):
+            parse("Конденсатор 10 мкФ 20 Ом")
+
     def test_sample(self):
         r = parse(sample)
         self.assertEqual(r["pn"], "293233")

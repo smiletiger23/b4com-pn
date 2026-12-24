@@ -34,9 +34,10 @@ def parse_description(description: str) -> tuple[dict, str]:
 
 
 def parse_by_parameters(description: str) -> tuple[dict, str]:
-    context = prepare_context(description)
+    text, quartz = normalize_description(description)
+    context = ParseContext(text)
     parse_common_parameters(context)
-    kind = detect_component_kind(context)
+    kind = quartz or detect_component_kind(context)
     if kind:
         context.put("kind", kind)
         PARSERS[kind](context)
@@ -101,7 +102,7 @@ MANUFACTURERS = [
     "MAXECHO",
 ]
 NUM = r"(\d+(?:[.,]\d+)?)"
-CAP = {
+CAPACITANCE_TO_PF = {
     "P": 1,
     "П": 1,
     "N": 1000,
@@ -113,7 +114,8 @@ CAP = {
     "М": 10**9,
     "": 10**12,
 }
-RES = {"": 1, "R": 1, "K": 1000, "К": 1000, "M": 10**6, "М": 10**6}
+INDUCTANCE_TO_NH = {"N": 1, "Н": 1, "U": 1000, "Μ": 1000, "МК": 1000, "M": 10**6, "М": 10**6}
+RESISTANCE_TO_OHMS = {"": 1, "R": 1, "K": 1000, "К": 1000, "M": 10**6, "М": 10**6}
 
 OHMS = r"(\d+)([RKКMМ])(\d+)(?:OHMS?|ОМ|Ω)?|" + NUM + r"(?:\s*(MILLI|[KКMМ]?)(?:OHMS?|ОМ|Ω)|([RKКМM]))"
 IND = NUM + r"\s*(МК|[UNΜМMН])(?:ГН|H)"
@@ -131,8 +133,7 @@ def token(pattern):
 class ParseContext:
     """Разобранные поля и остаток строки. Одну величину нельзя извлечь дважды как разные поля."""
 
-    def __init__(self, text: str, quartz: str | None = None):
-        self.quartz = quartz
+    def __init__(self, text: str):
         self.remaining_text = text
         self.fields = {}
 
@@ -141,27 +142,21 @@ class ParseContext:
             raise ValueError(f"Противоречивые значения поля «{LABEL[key]}»")
 
     def consume(self, pattern, key, convert=lambda m: m[0]):
-        """Заменяем совпадения пробелами, чтобы соседние обозначения не склеились."""
+        """Записать каждое совпадение и заменить его пробелом.
+
+        Имя поля можно выбирать по совпадению с учётом уже записанных полей.
+        """
 
         def replace(m):
-            self.put(key, convert(m))
+            value = convert(m)
+            field = key(m) if callable(key) else key
+            self.put(field, value)
             return " "
 
         self.remaining_text = re.sub(token(pattern), replace, self.remaining_text)
 
-    def ohms(self, field):
-        def replace(m):
-            if m[1]:
-                value = number(m[1] + "." + m[3], RES[m[2]])
-            else:
-                value = number(m[4], Decimal(".001") if m[5] == "MILLI" else RES[m[5] or m[6] or ""])
-            self.put(field(m) if callable(field) else field, value)
-            return " "
 
-        self.remaining_text = re.sub(token(OHMS), replace, self.remaining_text)
-
-
-def prepare_context(description: str) -> ParseContext:
+def normalize_description(description: str) -> tuple[str, str | None]:
     """Нормализуем только рабочую строку. В JSON сохраняется исходное название."""
     # До upper() отличаем миллиомы (мОм) от мегаомов (МОм).
     rest = re.sub(r"(?<=\d)\s*[mм](?=(?i:ohms?\b|Ω|Ом))", "milli", description, flags=0).upper()
@@ -192,7 +187,7 @@ def prepare_context(description: str) -> ParseContext:
     if "AL-POLY" in rest:
         rest = re.sub(r"(\d+)MOHM\b", r"\1MILLIOHM", rest)
         rest = re.sub(r"(\dV)(?=\d)", r"\1 ", rest)
-    return ParseContext(rest, quartz)
+    return rest, quartz
 
 
 def parse_common_parameters(context: ParseContext) -> None:
@@ -242,6 +237,19 @@ def quartz_kind(text):
             return "Кварцевый резонатор"
 
 
+def ohms_value(match):
+    """Перевести 4K7, 4,7 кОм и другие записи в омы."""
+    if match[1]:
+        return number(f"{match[1]}.{match[3]}", RESISTANCE_TO_OHMS[match[2]])
+    prefix = match[5] or match[6] or ""
+    scale = Decimal(".001") if prefix == "MILLI" else RESISTANCE_TO_OHMS[prefix]
+    return number(match[4], scale)
+
+
+def parse_resistance(ctx: ParseContext, field) -> None:
+    ctx.consume(OHMS, field, ohms_value)
+
+
 def parse_quartz(ctx):
     k = ctx.fields["kind"]
     if k == "Кварцевый генератор":
@@ -251,7 +259,7 @@ def parse_quartz(ctx):
         ctx.consume(NUM + r"\s*(P|F)S", "jitter_fs", lambda m: number(m[1], 1000 if m[2] == "P" else 1))
     else:
         ctx.consume(XTAL, "kind", lambda m: k)
-        ctx.ohms("esr")
+        parse_resistance(ctx, "esr")
     ctx.consume(
         r"(?:±|\+/?-?)?\s*" + NUM + r"\s*PP([MB])",
         "ppm",
@@ -270,8 +278,6 @@ def detect_component_kind(context: ParseContext) -> str | None:
     def has(pattern):
         return re.search(token(pattern), context.remaining_text)
 
-    if context.quartz:
-        return context.quartz
     if has("РЕЗОНАТОР|КВАРЦ|CRYSTAL"):
         return None
     if has(FUSE):
@@ -306,7 +312,7 @@ def parse_resistor(ctx):
     # «1/16200PPM» без W неоднозначно. Не принимаем знаменатель за ТКС.
     ctx.consume(r"(?<!/)" + TCR, "tcr", tcr_value)
     ctx.consume(RESISTOR, "kind", lambda m: "Резистор")
-    ctx.ohms("resistance")
+    parse_resistance(ctx, "resistance")
     if "resistance" not in ctx.fields and "tolerance" in ctx.fields:
         bare = re.match(r"\s*(?:SMD\s+)?" + NUM + r"(?=\s|$)", ctx.remaining_text)
         if bare and bare[1] not in PACKAGE_SIZES:
@@ -324,8 +330,8 @@ def parse_capacitor(ctx):
     if re.search(r"CER|КЕРАМИЧ|C0G|NP[O0]", ctx.remaining_text):
         ctx.remaining_text = re.sub(r"(\dPF\b.*?)[ ,]+\+?(0\.(?:1|25)PF)\b", r"\1 ±\2", ctx.remaining_text)
     consume(r"(?:±|\+/?-)\s*" + NUM + r"\s*[PП][FФ]", "capacitance_tolerance", lambda m: number(m[1]))
-    consume(NUM + r"\s*(МК|[PПNНUΜMМ]?)[FФ]", "capacitance", lambda m: number(m[1], CAP[m[2]]))
-    consume(r"(\d+)([PNU])(\d+)", "capacitance", lambda m: number(m[1] + "." + m[3], CAP[m[2]]))
+    consume(NUM + r"\s*(МК|[PПNНUΜMМ]?)[FФ]", "capacitance", lambda m: number(m[1], CAPACITANCE_TO_PF[m[2]]))
+    consume(r"(\d+)([PNU])(\d+)", "capacitance", lambda m: number(m[1] + "." + m[3], CAPACITANCE_TO_PF[m[2]]))
     consume(DIE, "dielectric", lambda m: "C0G" if m[0].startswith(("C", "NP")) else m[0])
 
     def esr(m):
@@ -333,27 +339,38 @@ def parse_capacitor(ctx):
             raise ValueError("Смешаны ёмкость и сопротивление")
         return "esr"
 
-    ctx.ohms(esr)
+    parse_resistance(ctx, esr)
+
+
+def parse_impedance_and_dc_resistance(ctx: ParseContext) -> None:
+    """Первое значение вне миллиомов задаёт импеданс, остальные относятся к DCR."""
+
+    def select_field(match):
+        if match[5] == "MILLI" or "impedance" in ctx.fields:
+            return "dc_resistance"
+        return "impedance"
+
+    parse_resistance(ctx, select_field)
 
 
 def parse_inductor(ctx):
     ctx.consume(COIL, "kind", lambda m: "Дроссель")
-    ctx.consume(IND, "inductance", lambda m: number(m[1], CAP[m[2]] // 1000))
+    ctx.consume(IND, "inductance", lambda m: number(m[1], INDUCTANCE_TO_NH[m[2]]))
     if "inductance" not in ctx.fields:
-        ctx.ohms(lambda m: "dc_resistance" if m[5] == "MILLI" or "impedance" in ctx.fields else "impedance")
+        parse_impedance_and_dc_resistance(ctx)
     else:
-        ctx.ohms("dc_resistance")
+        parse_resistance(ctx, "dc_resistance")
 
 
 def parse_bead(ctx):
     ctx.consume(BEAD, "kind", lambda m: "Ферритовая бусина")
-    ctx.ohms(lambda m: "dc_resistance" if m[5] == "MILLI" or "impedance" in ctx.fields else "impedance")
+    parse_impedance_and_dc_resistance(ctx)
 
 
 def parse_fuse(ctx):
     ctx.consume(FUSE, "kind", lambda m: "Предохранитель")
     ctx.consume("САМОВОССТАНАВЛИВАЮЩИЙСЯ|RESETTABLE", "fuse_type", lambda m: "Самовосстанавливающийся")
-    ctx.ohms("resistance")
+    parse_resistance(ctx, "resistance")
 
 
 # Распознавание семейства и маркировки
