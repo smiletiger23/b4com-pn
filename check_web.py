@@ -28,7 +28,7 @@ def run(source=None):
         replacement = Workbook()
         replacement.active.append(["Внутренний артикул", "Название"])
         for code in ["293233", "240001", "220001"]:
-            replacement.active.append([code, "Резистор 4K7 1% 0402"])
+            replacement.active.append([code, "Резистор 4K7 1% 0402" + (" YAGEO" if code == "293233" else "")])
         replacement.save(db.parent / "replacement.xlsx")
         with webapp.server(path=db) as http:
             worker = threading.Thread(target=http.serve_forever, daemon=True)

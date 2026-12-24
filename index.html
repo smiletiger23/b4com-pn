@@ -120,6 +120,12 @@
 <h1>Дубли виртуальных PN</h1>
 <p>Только PN с префиксами 24 и 29. Группируем по совпадающим характеристикам, а при отсутствии основного параметра — по названию. Проверьте названия перед выбором.</p>
 <div class="line"><strong id="vCount" role="status"></strong><button id="vReload">Обновить</button><button id="vExcluded">Исключённые PN</button><button class="primary push" id="vExport" disabled>Выгрузить все решения в Excel</button></div>
+<details class="panel">
+<summary>Параметры сравнения</summary>
+<p>Тип компонента учитывается всегда. Снимите флажок, чтобы пропустить параметр даже при разных значениях. Позиции без выбранных характеристик пропускаются. Поиск по названию не меняется.</p>
+<div id="vFields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:8px"></div>
+<button id="vReset" style="margin-top:12px">Учитывать все параметры</button>
+</details>
 <small>Выбор сохраняется отдельно. Каталог и настройки автоподбора остаются без изменений.</small>
 <div class="tools"><input type="search" id="vSearch" placeholder="Поиск по PN или названию" aria-label="Поиск дублей"><select id="vKind" aria-label="Тип компонента"></select><select id="vState" aria-label="Статус"><option value="">Все группы</option><option value="todo">Без решения</option><option value="done">С решением</option></select></div>
 <div class="line"><button id="vPrev">Назад</button><span id="vPage"></span><button id="vNext">Далее</button></div>

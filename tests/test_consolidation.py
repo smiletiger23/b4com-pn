@@ -26,6 +26,24 @@ class Consolidation(unittest.TestCase):
         data.seek(0)
         return update_catalog(data, self.db, confirmation=token)
 
+    def test_optional_fields(self):
+        rows = [dict(pn.parse("Резистор 4K7 " + suffix), pn=str(240001+i))
+                for i, suffix in enumerate(("1% 0402 YAGEO", "1% 0402", "1% 0402 MURATA", "5% 0402"))]
+        save_json(self.db, rows)
+        self.assertEqual(consolidation.groups(self.db), [])
+        ignored = ["maker"]
+        group, = consolidation.groups(self.db, ignored)
+        self.assertEqual(len(group["items"]), 3)
+        consolidation.manage(self.db, dict(action="set_target", key=group["key"],
+                                           previous=None, code="240001", ignored=ignored))
+        plan = dict(targets={group["key"]: "240001"}, ignored=ignored)
+        self.assertTrue(consolidation.export(self.db, plan))
+        expanded, = consolidation.groups(self.db, ["maker", "tolerance"])
+        self.assertEqual(len(expanded["items"]), 4)
+        self.assertIsNone(expanded["target"])
+        self.assertEqual(consolidation.groups(self.db), [])
+        self.assertEqual(pn.read(self.db), rows)
+
     def test_virtual_only(self):
         rows = [dict(pn=code, name="ABC   xyz") for code in ("220000","240001","290002","290003")]
         rows[1]["name"] = "abc XYZ"
