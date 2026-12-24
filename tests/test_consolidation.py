@@ -31,7 +31,7 @@ class Consolidation(unittest.TestCase):
 
     def test_optional_fields(self):
         rows = [
-            dict(pn.parse("Резистор 4K7 " + suffix), pn=str(240001 + i))
+            dict(pn.parse("Резистор 4K7 " + suffix), name="Резистор 4K7 " + suffix, pn=str(240001 + i))
             for i, suffix in enumerate(("1% 0402 YAGEO", "1% 0402", "1% 0402 MURATA", "5% 0402"))
         ]
         save_json(self.db, rows)

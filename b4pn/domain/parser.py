@@ -3,21 +3,13 @@
 import re
 from decimal import Decimal
 
-from .schema import LABEL, UNITS, is_virtual, number
+from .schema import LABEL, UNITS, number
 
 
-def parse(line, *, extract_pn=True):
-    """Разобрать строку целиком. При отдельной колонке PN передайте extract_pn=False."""
-    raw = line.strip(" |\t\r\n")
-    pn = extract_pn_prefix(raw) if extract_pn else ""
-    specs, unknown = parse_description(raw[len(pn) :])
-    return {
-        "pn": pn,
-        "virtual": is_virtual(pn),
-        "name": raw,
-        "specs": specs,
-        "unknown": unknown,
-    }
+def parse(description: str) -> dict:
+    """Извлечь характеристики и нераспознанный остаток из полного описания."""
+    specs, unknown = parse_description(description.strip(" |\t\r\n"))
+    return {"specs": specs, "unknown": unknown}
 
 
 def parse_description(description: str) -> tuple[dict, str]:
@@ -29,7 +21,6 @@ def parse_description(description: str) -> tuple[dict, str]:
     if pair := named_passive(title):
         kind, model = pair
         return {"kind": kind, "marking": model}, ""
-    # Для правил с привязкой к началу строки важен исходный пробел после PN.
     return parse_by_parameters(description)
 
 
@@ -46,26 +37,6 @@ def parse_by_parameters(description: str) -> tuple[dict, str]:
     context.consume("|".join(PACKAGE_SIZES), "package")
     context.consume("|".join(MANUFACTURERS), "maker")
     return build_specs(context.fields), remaining_text(context)
-
-
-PN_PREFIX = re.compile(
-    r"""
-    ^(\d{5,})(?=\s|$)
-    (?!\s+(?:                     # Единица после числа указывает на номинал
-        (?:МК|[PПNНUΜMМ]?)[FФ]   # ёмкость
-        | [KКMМ]?(?:OHMS?|ОМ|Ω)  # сопротивление
-        | [ВVW] | ВТ | %         # напряжение, мощность или допуск
-    )(?!\w))
-    """,
-    re.VERBOSE,
-)
-
-
-def extract_pn_prefix(raw: str) -> str:
-    prefix = PN_PREFIX.match(raw.upper())
-    if prefix and prefix[1] not in PACKAGE_SIZES:
-        return prefix[1]
-    return ""
 
 
 # Общие обозначения и контекст разбора
@@ -311,9 +282,10 @@ def tcr_value(match):
 def parse_resistor(ctx):
     # «1/16200PPM» без W неоднозначно. Не принимаем знаменатель за ТКС.
     ctx.consume(r"(?<!/)" + TCR, "tcr", tcr_value)
+    explicit_nominal = re.fullmatch(r"\s*(?:" + RESISTOR + r")\s+\d+\s*", ctx.remaining_text)
     ctx.consume(RESISTOR, "kind", lambda m: "Резистор")
     parse_resistance(ctx, "resistance")
-    if "resistance" not in ctx.fields and "tolerance" in ctx.fields:
+    if "resistance" not in ctx.fields and ("tolerance" in ctx.fields or explicit_nominal):
         bare = re.match(r"\s*(?:SMD\s+)?" + NUM + r"(?=\s|$)", ctx.remaining_text)
         if bare and bare[1] not in PACKAGE_SIZES:
             ctx.put("resistance", number(bare[1]))

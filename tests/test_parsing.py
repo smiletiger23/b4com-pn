@@ -1,20 +1,20 @@
 import unittest
 
-from b4pn.domain import parse, query_marking, search
+from b4pn.domain import is_virtual, parse, query_marking, search
 
-sample = "| 293233 3300PF 10% 25V X7R 0402,   MURATA,R |"
+sample = "| 3300PF 10% 25V X7R 0402,   MURATA,R |"
 
 
 class ParsingTests(unittest.TestCase):
     def test_numeric_prefix_and_alternative_package(self):
         row = parse("10000 Ом 0603 (0201) хвост")
-        self.assertEqual(row["pn"], "")
+        self.assertEqual(set(row), {"specs", "unknown"})
         self.assertEqual(row["specs"]["resistance"], {"value": "10000", "unit": "Ω"})
         self.assertEqual(row["specs"]["package"], "0603")
         self.assertEqual(row["specs"]["package_alt"], "0201")
         self.assertEqual(row["unknown"], "ХВОСТ")
         self.assertEqual(parse("01005 10 Ом")["specs"]["package"], "01005")
-        self.assertEqual(parse("12345 Резистор 10К", extract_pn=False)["pn"], "")
+        self.assertEqual(parse("12345 Резистор 10К")["unknown"], "12345")
 
     def test_bare_model_is_searchable_without_assigning_a_family(self):
         model = "STM32F103C8T6"
@@ -33,9 +33,17 @@ class ParsingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Смешаны ёмкость и сопротивление"):
             parse("Конденсатор 10 мкФ 20 Ом")
 
+    def test_supplier_number_is_part_of_description(self):
+        from b4pn.domain.classification import query_specs
+
+        self.assertEqual(parse("100000 Гц")["specs"]["frequency"]["value"], "100000")
+        self.assertEqual(query_specs("100000 Ом")["resistance"]["value"], "100000")
+        self.assertEqual(parse("1234567 Разъём")["specs"]["marking"], "1234567")
+        self.assertEqual(parse("Резистор 0603")["specs"], {"kind": "Резистор", "package": "0603"})
+
     def test_sample(self):
         r = parse(sample)
-        self.assertEqual(r["pn"], "293233")
+        self.assertEqual(parse("293233")["unknown"], "293233")
         self.assertEqual(r["unknown"], "")
         self.assertEqual(
             r["specs"],
@@ -52,7 +60,7 @@ class ParsingTests(unittest.TestCase):
 
     def test_search(self):
         rows = [parse(sample)]
-        for s in ["3,3 нФ 0402", "0.0033uF 25В", "3n3 ±10%", "293233"]:
+        for s in ["3,3 нФ 0402", "0.0033uF 25В", "3n3 ±10%"]:
             self.assertEqual(search(rows, parse(s)), rows)
         for s in ["3300PF 0603", "3.3nF 50V", "3.3nF 1W", "R", "330 Ом"]:
             self.assertFalse(search(rows, parse(s)))
@@ -88,7 +96,7 @@ class ParsingTests(unittest.TestCase):
             ("229999", False),
             ("124000", False),
         ]:
-            self.assertEqual(parse(code + " 4K7")["virtual"], expected)
+            self.assertEqual(is_virtual(code), expected)
             rows, _ = collect([{"A": code, "C": "Резистор 4K7"}])
             self.assertEqual(rows[0]["virtual"], expected)
 

@@ -74,7 +74,7 @@ def classify(name, dictionary, category="", existing=False):
     clean, maker = dictionary.translate(name.strip())
     allowed = existing or supported(clean, category)
     try:
-        specs = parse(clean, extract_pn=False)["specs"]
+        specs = parse(clean)["specs"]
     except ValueError as exc:
         return ("errors" if allowed else "unsupported"), str(exc), {}
     if maker and specs.get("kind") and not marking_family(clean):
@@ -93,8 +93,7 @@ def classify(name, dictionary, category="", existing=False):
 
 
 def query_specs(name):
-    clean = re.sub(r"^\d{5,6}\s+", "", name)
-    family, model = query_marking(clean)
+    family, model = query_marking(name)
     if model:
         return {"kind": family, "marking": model}
     return comparable(parse(name)["specs"])

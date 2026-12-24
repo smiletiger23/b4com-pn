@@ -9,11 +9,14 @@ from b4pn.domain.schema import FIELDS, FIELDS_BY_KIND, MPN_LABELS, MPN_UNITS, UN
 
 class MatcherTests(unittest.TestCase):
     def setUp(self):
-        self.rows = [parse(code + " Резистор 4K7 1% 0402") for code in ("240001", "220001")]
+        self.rows = [
+            dict(pn=code, name="Резистор 4K7 1% 0402", **parse("Резистор 4K7 1% 0402"))
+            for code in ("240001", "220001")
+        ]
 
     def test_marking_limit_preserves_exact_matches_and_separators_matter(self):
         rows = [
-            parse(f"{pn} Микросхема {model}")
+            dict(pn=pn, name=f"Микросхема {model}", **parse(f"Микросхема {model}"))
             for pn, model in [("240003", "LM358DR"), ("240002", "LM358DR"), ("240001", "LM358D")]
         ]
         index = Markings(rows)

@@ -57,42 +57,52 @@ def matches(value, selected):
     return {">": a > b, "<": a < b, ">=": a >= b, "<=": a <= b}.get(op, False)
 
 
+def search_by_pn(rows, code: str):
+    """Сравниваем строки целиком, сохраняя ведущие нули."""
+    return [row for row in rows if row["pn"] == code]
+
+
 def search_page(data, path, query):
-    """Точное совпадение PN важнее поиска по маркировке и свободному тексту."""
+    """Запрос из одних цифр ищем только по PN, остальные — по описанию."""
+    query = query.strip()
+    by_pn = query.isdecimal()
+    catalog = read_json(path)
+    total = len(catalog)
+    selected = search_by_pn(catalog, query) if by_pn else catalog
     overrides = read_json(sibling(path, "corrections.json")) or {}
     rows = [
         dict(r, specs=overrides[r["pn"]]["specs"], corrected=True)
         if has_correction(r, overrides)
         else pn.with_marking(r)
-        for r in read_json(path)
+        for r in selected
     ]
-    total = len(rows)
     variants = aliases(path)
-    try:
-        q = pn.parse(query)
-    except ValueError:
-        q = {"specs": {}}
-    if query:
+    q = {"specs": {}}
+    model = None
+    if query and not by_pn:
         terms = query.casefold().split()
-        direct = [r for r in rows if r["pn"].casefold() == query.casefold()]
+        try:
+            q = pn.parse(query)
+        except ValueError:
+            pass
         family, model = pn.query_marking(query)
-        if model and not direct:
+        if model:
             ranked = pn.Markings(rows).find(model, family, limit=len(rows), minimum=settings(path)[1])
             found = [dict(r, similarity=score) for score, r in ranked]
             if found:
                 q = {"specs": {"marking": model}}
         else:
-            found = pn.search(rows, q) if not direct else []
+            found = pn.search(rows, q)
         matched = {r["pn"] for r in found}
 
         def contains(row):
             # Текстовый поиск не должен возвращать отфильтрованные варианты модели.
-            if not direct and model and row.get("specs", {}).get("marking"):
+            if model and row.get("specs", {}).get("marking"):
                 return False
-            words = " ".join([row["pn"], row["name"], *variants.get(row["pn"], [])]).casefold()
+            words = " ".join([row["name"], *variants.get(row["pn"], [])]).casefold()
             return all(term in words for term in terms)
 
-        rows = direct or found + [r for r in rows if r["pn"] not in matched and contains(r)]
+        rows = found + [r for r in rows if r["pn"] not in matched and contains(r)]
         if not found and rows:
             q = {"specs": {}}
     kind = data.get("kind")

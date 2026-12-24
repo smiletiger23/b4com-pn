@@ -1,6 +1,5 @@
 """Подбор по подготовленному каталогу без привязки к способу хранения."""
 
-import re
 from collections import defaultdict
 from copy import deepcopy
 
@@ -22,16 +21,11 @@ from .schema import FIELDS, PRIMARY, comparable, is_virtual
 
 
 def search(rows, query):
-    """Отобрать записи по PN и точному совпадению всех переданных характеристик."""
+    """Отобрать записи по точному совпадению всех переданных характеристик."""
     specs = comparable(query["specs"])
-    pn = query["pn"]
-    if not (specs or pn):
+    if not specs:
         return []
-    return [
-        row
-        for row in rows
-        if (not pn or row["pn"] == pn) and specs.items() <= comparable(row.get("specs", {})).items()
-    ]
+    return [row for row in rows if specs.items() <= comparable(row.get("specs", {})).items()]
 
 
 def catalog_key(specs):
@@ -170,11 +164,10 @@ class Matcher:
         name, maker = self.dictionary.translate(name)
         suggestions = []
         try:
-            clean = re.sub(r"^\d{5,6}\s+", "", name)
-            possible = supported(clean) or name in self.known
-            family, model = query_marking(clean)
+            possible = supported(name) or name in self.known
+            family, model = query_marking(name)
             if not hits and family in CHIPS and not model:
-                suggestions = self.similar_descriptions(parse_marked_component(clean, family))
+                suggestions = self.similar_descriptions(parse_marked_component(name, family))
             if not hits and model:
                 ranked = self.marks.find(model, family, minimum=self.minimum)
                 hits = [r for score, r in ranked if score == 100]
@@ -189,9 +182,7 @@ class Matcher:
                         for score, r in ranked
                     ]
             if not hits and not suggestions and not family and possible:
-                q = parse(name)
-                q["pn"] = ""
-                specs = q["specs"]
+                specs = parse(name)["specs"]
                 if maker:
                     specs["maker"] = maker
                 kind = specs.get("kind")
