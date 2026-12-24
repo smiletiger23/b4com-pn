@@ -1,14 +1,40 @@
 // Решения о сведении независимы от предпочтений автоподбора.
 let virtualGroups=[], virtualPage=0, virtualRequest=0
+let virtualIgnored=[]
+function renderVirtualFields(fields){
+  const box=$('vFields')
+  box.replaceChildren()
+  for(const [key,title] of Object.entries(fields).sort((a,b)=>a[1].localeCompare(b[1],'ru'))){
+    const label=el(box,'label','','line')
+    const input=el(label,'input','')
+    input.type='checkbox'
+    input.value=key
+    input.checked=!virtualIgnored.includes(key)
+    label.append(title)
+  }
+  $('vReset').disabled=!virtualIgnored.length
+}
+$('vFields').onchange=()=>{
+  virtualIgnored=Array.from($('vFields').querySelectorAll('input:not(:checked)'),i=>i.value)
+  virtualPage=0
+  loadVirtualGroups()
+}
+$('vReset').onclick=()=>{
+  virtualIgnored=[]
+  virtualPage=0
+  loadVirtualGroups()
+}
 async function loadVirtualGroups(){
+  virtualGroups=[]
   const request=++virtualRequest
   $('vError').textContent=''
   $('vCount').textContent='Сравниваем виртуальные PN…'
   $('vExport').disabled=true
   $('vList').replaceChildren()
   try{
-    const groups=await api({action:'virtual_groups'})
+    const {groups,fields}=await api({action:'virtual_groups',ignored:virtualIgnored,includeFields:true})
     if(request!==virtualRequest)return
+    renderVirtualFields(fields)
     virtualGroups=groups
     const kind=$('vKind'), old=kind.value
     kind.replaceChildren(new Option('Все типы',''))
@@ -16,7 +42,7 @@ async function loadVirtualGroups(){
     kind.value=old
     if(kind.selectedIndex<0)kind.selectedIndex=0
     showVirtual()
-  }catch(e){$('vCount').textContent='';$('vError').textContent=e.message}
+  }catch(e){if(request!==virtualRequest)return;$('vCount').textContent='';$('vError').textContent=e.message}
 }
 function showVirtual(){
   const filter=$('vState').value, kind=$('vKind').value
@@ -52,7 +78,7 @@ function showVirtual(){
       exclude.onclick=async()=>{
         if(!confirm('Исключить PN '+code+' из поиска виртуальных дублей? PN останется в каталоге и будет доступен для подбора поставок.'))return
         try{
-          await api({action:'exclude_duplicate',key:group.key,code})
+          await api({action:'exclude_duplicate',ignored:virtualIgnored,key:group.key,code})
           await loadVirtualGroups()
         }catch(e){$('vError').textContent=e.message}
       }
@@ -64,7 +90,7 @@ function showVirtual(){
         card.inert=true
         const target=selected?null:code
         try{
-          await api({action:'set_target',key:group.key,code:target,previous:group.target})
+          await api({action:'set_target',ignored:virtualIgnored,key:group.key,code:target,previous:group.target})
           group.target=target
           showVirtual()
         }catch(e){card.inert=false;$('vError').textContent=e.message; $('vError').scrollIntoView({block:'nearest'})}
@@ -79,7 +105,7 @@ $('vReload').onclick=loadVirtualGroups
 $('vExport').onclick=async()=>{
   const targets=Object.fromEntries(virtualGroups.filter(g=>g.target).map(g=>[g.key,g.target]))
   try{
-    const blob=await sendFile('consolidate',JSON.stringify(targets))
+    const blob=await sendFile('consolidate',JSON.stringify({targets,ignored:virtualIgnored}))
     const link=document.createElement('a')
     link.href=URL.createObjectURL(blob)
     link.download='Сведение виртуальных PN.xlsx'

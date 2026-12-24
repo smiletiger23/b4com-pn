@@ -15,7 +15,7 @@ def exclusions(path):
     return pn.read(sibling(path, "duplicate_exclusions.json")) or {}
 
 
-def groups(path):
+def groups(path, ignored=(), fields=None):
     from matching import PRIMARY
     dictionary = features.Dictionary(features.config(path))
     targets = pn.read(sibling(path, "consolidation.json")) or {}
@@ -28,7 +28,12 @@ def groups(path):
         kind = specs.get("kind")
         if specs.get(PRIMARY.get(kind)) or (kind == pn.CONNECTOR and
                 specs.get("contact_mix") and specs.get("height") and specs.get("mounting_code")):
-            key = ("Характеристики", features.signature(specs))
+            if fields is not None:
+                fields.update(specs)
+            selected = {k: v for k, v in specs.items() if k == "kind" or k not in ignored}
+            if len(selected) <= 1:
+                continue
+            key = ("Характеристики", features.signature(selected))
         else:
             name = " ".join(row["name"].casefold().split())
             if not name:
@@ -59,8 +64,12 @@ def manage(path, data):
         excluded.pop(data["code"], None)
         save_json(sibling(path, "duplicate_exclusions.json"), excluded)
         return {}
-    current = groups(path)
+    fields = set() if data.get("includeFields") else None
+    current = groups(path, data.get("ignored", ()), fields)
     if data["action"] == "virtual_groups":
+        if fields is not None:
+            fields.discard("kind")
+            return dict(groups=current, fields={k: pn.LABEL.get(k, k) for k in sorted(fields)})
         return current
     group = next((g for g in current if g["key"] == data["key"]), None)
     if action == "exclude_duplicate":
@@ -87,7 +96,10 @@ def manage(path, data):
 
 
 def export(path, expected):
-    chosen = [g for g in groups(path) if g["target"]]
+    ignored = expected.get("ignored", ())
+    if "targets" in expected:
+        expected = expected["targets"]
+    chosen = [g for g in groups(path, ignored) if g["target"]]
     if not chosen or expected != {g["key"]:g["target"] for g in chosen}:
         raise ValueError("Список решений изменился. Обновите вкладку перед выгрузкой.")
     book = Workbook()
