@@ -2,9 +2,7 @@
 
 import re
 
-from .markings import marking_family, query_marking
-from .parser import parse
-from .passive import quartz_kind
+from .parser import marking_family, parse, quartz_kind, query_marking
 from .schema import LABEL, PRIMARY, comparable
 
 START = re.compile(

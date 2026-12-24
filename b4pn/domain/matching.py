@@ -6,19 +6,68 @@ from copy import deepcopy
 
 from . import knowledge
 from .classification import parse_status, query_specs, supported
-from .comparison import DEFAULT_MODE, compare_specs, fits, key, normalize_rules, normalize_weights
-from .knowledge import conflict, memory_index, normalized
-from .markings import (
-    CHIPS,
-    DEFAULT_SIMILARITY,
-    Markings,
+from .comparison import (
+    DEFAULT_MODE,
+    compare_specs,
+    fits,
     marking_diff,
-    parse_marked_component,
-    query_marking,
-    with_marking,
+    marking_key,
+    marking_rank,
+    normalize_rules,
+    normalize_weights,
 )
-from .parser import parse
-from .schema import FIELDS, PRIMARY, is_virtual
+from .knowledge import conflict, memory_index, normalized
+from .parser import CHIPS, parse, parse_marked_component, query_marking, with_marking
+from .schema import FIELDS, PRIMARY, comparable, is_virtual
+
+
+def search(rows, query):
+    specs = comparable(query["specs"])
+    pn = query["pn"]
+    if not (specs or pn):
+        return []
+    return [
+        row
+        for row in rows
+        if (not pn or row["pn"] == pn) and specs.items() <= comparable(row.get("specs", {})).items()
+    ]
+
+
+def key(specs):
+    kind = specs.get("kind")
+    nominal = specs.get(PRIMARY.get(kind))
+    if isinstance(nominal, str):
+        return kind, nominal
+    return (kind, nominal["value"]) if nominal and nominal.get("value") not in (None, "") else None
+
+
+DEFAULT_SIMILARITY = 10
+
+
+class Markings:
+    """По первым двум символам выбираем группу для более дорогого сравнения строк."""
+
+    def __init__(self, rows):
+        self.models = {}
+        self.prefix = {}
+        for row in rows:
+            spec = row.get("specs", {})
+            if spec.get("marking"):
+                pair = (spec["kind"], spec["marking"])
+                self.models.setdefault(pair, []).append(row)
+                self.prefix.setdefault(marking_key(pair[1])[:2], set()).add(pair)
+
+    def find(self, model, kind=None, limit=40, minimum=DEFAULT_SIMILARITY):
+        results = []
+        for family, value in self.prefix.get(marking_key(model)[:2], ()):
+            rows = self.models[family, value]
+            if kind and family != kind:
+                continue
+            score = marking_rank(model, value)
+            if score and score >= minimum:
+                results.extend((score, r) for r in rows)
+        results.sort(key=lambda pair: (-pair[0], pair[1]["pn"]))
+        return results[: max(limit, sum(score == 100 for score, _ in results))]
 
 
 class Matcher:

@@ -1,6 +1,8 @@
 """Сравнение характеристик с явными правилами и весами."""
 
-from .schema import FIELDS, PRIMARY, comparable
+import re
+
+from .schema import FIELDS, comparable
 
 DEFAULT_MODE = "missing"
 
@@ -42,14 +44,6 @@ def fits(specs, query, modes):
     return compared
 
 
-def key(specs):
-    kind = specs.get("kind")
-    nominal = specs.get(PRIMARY.get(kind))
-    if isinstance(nominal, str):
-        return kind, nominal
-    return (kind, nominal["value"]) if nominal and nominal.get("value") not in (None, "") else None
-
-
 def compare_specs(query, actual, rules, weights_by_kind):
     """Полнота учитывает только заданные и включённые поля запроса."""
     kind = query.get("kind") or actual.get("kind")
@@ -84,3 +78,44 @@ def normalize_weights(raw):
                 raise ValueError("Вес должен быть целым числом от 1 до 100.")
             result[kind][field] = value
     return result
+
+
+def marking_key(model):
+    return re.sub(r"[-_./,\s]", "", model.upper())
+
+
+def marking_diff(query, model):
+    """Сравниваем исходные обозначения с разделителями, не меняя расчёт сходства."""
+    from difflib import SequenceMatcher
+
+    matcher = SequenceMatcher(None, query.upper(), model.upper(), autojunk=False)
+    return [[query[a:b], model[c:d], op != "equal"] for op, a, b, c, d in matcher.get_opcodes()]
+
+
+def marking_rank(query, model):
+    """Только 100 означает точное совпадение. Остальные оценки служат для сортировки."""
+    from difflib import SequenceMatcher
+
+    a, b = marking_key(query), marking_key(model)
+    if query.upper() == model.upper():
+        return 100
+    if a == b:
+        return 99
+    if len(a) < 4 or len(b) < 4:
+        return 0
+    # Различие упаковки остаётся подсказкой даже для известной серии.
+    if any(re.fullmatch(rx, a) and re.fullmatch(rx, b) for rx in (r"TPS2065DBV[RT]", r"LM358DR?")):
+        return 98
+    if re.fullmatch(r"STM32F103C[8B]T6", a) and re.fullmatch(r"STM32F103C[8B]T6", b):
+        return 75
+    if (
+        re.fullmatch(r"74HCT?\d+", a)
+        and re.fullmatch(r"74HCT?\d+", b)
+        and a.startswith("74HCT") != b.startswith("74HCT")
+    ):
+        return 70
+    if a in b or b in a:
+        return min(98, 70 + round(28 * min(len(a), len(b)) / max(len(a), len(b))))
+    # Порог показа задаёт пользователь. Группу по префиксу выбирает Markings.find.
+    ratio = SequenceMatcher(None, a, b, autojunk=False).ratio()
+    return round(90 * ratio)
