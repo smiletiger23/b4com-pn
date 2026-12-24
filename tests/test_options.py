@@ -11,12 +11,65 @@ from b4pn.supply.matching import SupplyMatcher
 from b4pn.web import server as webapp
 
 
+def catalog_row(code, name):
+    return dict(pn=code, name=name, virtual=pn.is_virtual(code), specs=pn.parse(name)["specs"])
+
+
 class MatchingOptions(TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.db = Path(folder.name) / "components.json"
-        write([pn.parse("220001 Резистор 4K7"), pn.parse("240001 Резистор 4K7")], self.db)
+        write([catalog_row("220001", "Резистор 4K7"), catalog_row("240001", "Резистор 4K7")], self.db)
+
+    def test_numeric_query_skips_description_and_nominal_search(self):
+        from unittest.mock import patch
+
+        write(
+            [
+                catalog_row("100000", "Резистор 4K7"),
+                catalog_row("00100000", "Резистор 100 кОм"),
+                catalog_row("220003", "Конденсатор 100000 пФ"),
+            ],
+            self.db,
+        )
+
+        def codes(query):
+            return [r["pn"] for r in webapp.process({"query": query}, self.db)["items"]]
+
+        with (
+            patch.object(pn, "parse", side_effect=AssertionError),
+            patch.object(pn, "query_marking", side_effect=AssertionError),
+        ):
+            self.assertEqual(codes(" 100000 "), ["100000"])
+            self.assertEqual(codes("00100000"), ["00100000"])
+            self.assertEqual(codes("10000"), [])
+        self.assertEqual(codes("100000 Ом"), ["00100000"])
+        self.assertEqual(codes("Резистор 100000"), ["00100000"])
+        self.assertEqual(codes("100000 пФ"), ["220003"])
+
+    def test_numeric_query_prioritizes_pn_and_ranks_markings(self):
+        code = "12345678"
+        similar = "12345679"
+        score = pn.marking_rank(code, similar)
+        write(
+            [
+                catalog_row("220002", "Разъём " + similar),
+                catalog_row("220001", "Разъём " + code),
+                catalog_row(code, "Разъём " + code),
+            ],
+            self.db,
+        )
+        webapp.process(dict(action="preferences", minimum=score), self.db)
+        items = webapp.process(dict(query=code), self.db)["items"]
+        self.assertEqual([row["pn"] for row in items], [code, "220001", "220002"])
+        self.assertEqual([row["similarity"] for row in items[1:]], [100, score])
+        self.assertTrue(items[2]["diff"])
+        sorted_items = webapp.process(dict(query=code, sort="pn", desc=True), self.db)["items"]
+        self.assertEqual(sorted_items[0]["pn"], code)
+        webapp.process(dict(action="preferences", minimum=score + 1), self.db)
+        self.assertEqual(webapp.process(dict(query=code), self.db)["count"], 2)
+        self.assertEqual([r["pn"] for r in webapp.process(dict(query=similar), self.db)["items"]], ["220002"])
 
     def test_dielectric(self):
         for value in ("NP0", "C0G", "c0g", "np0"):
@@ -33,7 +86,7 @@ class MatchingOptions(TestCase):
         self.assertEqual(matcher.resolve("4K7", 2, {}, {"4K7": "220001"})[0][0]["pn"], "220001")
 
     def test_ignored_primary(self):
-        write([pn.parse("220001 Резистор 4K7 1%")], self.db)
+        write([catalog_row("220001", "Резистор 4K7 1%")], self.db)
         matcher = SupplyMatcher(self.db, False, {}, {"Резистор": ["resistance"]})
         self.assertTrue(matcher.candidates("10K 1%")[0])
         self.assertFalse(matcher.candidates("10K")[0])
@@ -62,10 +115,10 @@ class MatchingOptions(TestCase):
     def test_missing_is_not_a_wildcard_for_known_values(self):
         write(
             [
-                pn.parse("220001 4K7"),
-                pn.parse("220002 4K7 0.25W"),
-                pn.parse("220003 4K7 0.5W"),
-                pn.parse("220004 10K"),
+                catalog_row("220001", "4K7"),
+                catalog_row("220002", "4K7 0.25W"),
+                catalog_row("220003", "4K7 0.5W"),
+                catalog_row("220004", "10K"),
             ],
             self.db,
         )
@@ -79,7 +132,7 @@ class MatchingOptions(TestCase):
             self.assertEqual([row["pn"] for row in hits], expected)
 
     def test_missing_nominal(self):
-        write([pn.parse("220001 Резистор 1%"), pn.parse("220002 10K 1%")], self.db)
+        write([catalog_row("220001", "Резистор 1%"), catalog_row("220002", "10K 1%")], self.db)
         matcher = SupplyMatcher(self.db, False, {}, {})
         self.assertEqual([r["pn"] for r in matcher.candidates("4K7 1%")[0]], ["220001"])
         self.assertFalse(matcher.candidates("4K7")[0])
@@ -98,8 +151,8 @@ class MatchingOptions(TestCase):
         )
 
     def test_catalog_values(self):
-        rows = [pn.parse(str(240000 + i) + " 4K7 0.25W") for i in range(42)]
-        rows.extend([pn.parse("220001 4K7"), pn.parse("220002 4K7 0.5W")])
+        rows = [catalog_row(str(240000 + i), "4K7 0.25W") for i in range(42)]
+        rows.extend([catalog_row("220001", "4K7"), catalog_row("220002", "4K7 0.5W")])
         write(rows, self.db)
         query = dict(kind="Резистор", field="power", page=1)
         result = webapp.process(query, self.db)
@@ -114,12 +167,12 @@ class MatchingOptions(TestCase):
     def test_catalog_multiple(self):
         write(
             [
-                pn.parse(x)
-                for x in (
-                    "240001 10K 1% 0402",
-                    "240002 10K 5% 0402",
-                    "240003 10K 1% 0603",
-                    "240004 4K7 1% 0402",
+                catalog_row(code, name)
+                for code, name in (
+                    ("240001", "10K 1% 0402"),
+                    ("240002", "10K 5% 0402"),
+                    ("240003", "10K 1% 0603"),
+                    ("240004", "4K7 1% 0402"),
                 )
             ],
             self.db,
@@ -278,7 +331,7 @@ class MatchingOptions(TestCase):
     def test_minimum_similarity(self):
         from b4pn.storage.preferences import settings
 
-        write([pn.parse("240001 Микросхема TPS2065DBVT")], self.db)
+        write([catalog_row("240001", "Микросхема TPS2065DBVT")], self.db)
         name = "TPS9876XYZ"
         self.assertEqual(settings(self.db)[1], 10)
         hits, hints = SupplyMatcher(self.db, False, {}).candidates(name)

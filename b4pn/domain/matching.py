@@ -1,24 +1,69 @@
 """Подбор по подготовленному каталогу без привязки к способу хранения."""
 
-import re
 from collections import defaultdict
 from copy import deepcopy
 
 from . import knowledge
 from .classification import parse_status, query_specs, supported
-from .comparison import DEFAULT_MODE, compare_specs, fits, key, normalize_rules, normalize_weights
-from .knowledge import conflict, memory_index, normalized
-from .markings import (
-    CHIPS,
-    DEFAULT_SIMILARITY,
-    Markings,
+from .comparison import (
+    DEFAULT_MODE,
+    compare_specs,
+    fits,
     marking_diff,
-    parse_marked_component,
-    query_marking,
-    with_marking,
+    marking_key,
+    marking_rank,
+    normalize_rules,
+    normalize_weights,
 )
-from .parser import parse
-from .schema import FIELDS, PRIMARY, is_virtual
+from .knowledge import conflict, memory_index, normalized
+from .parser import CHIPS, parse, parse_marked_component, query_marking, with_marking
+from .schema import FIELDS, PRIMARY, comparable, is_virtual
+
+
+def search(rows, query):
+    """Отобрать записи по точному совпадению всех переданных характеристик."""
+    specs = comparable(query["specs"])
+    if not specs:
+        return []
+    return [row for row in rows if specs.items() <= comparable(row.get("specs", {})).items()]
+
+
+def catalog_key(specs):
+    """Группа поиска по типу и основной характеристике компонента."""
+    kind = specs.get("kind")
+    nominal = specs.get(PRIMARY.get(kind))
+    if isinstance(nominal, str):
+        return kind, nominal
+    return (kind, nominal["value"]) if nominal and nominal.get("value") not in (None, "") else None
+
+
+DEFAULT_SIMILARITY = 10
+
+
+class Markings:
+    """По первым двум символам выбираем группу для более дорогого сравнения строк."""
+
+    def __init__(self, rows):
+        self.models = {}
+        self.prefix = {}
+        for row in rows:
+            spec = row.get("specs", {})
+            if spec.get("marking"):
+                pair = (spec["kind"], spec["marking"])
+                self.models.setdefault(pair, []).append(row)
+                self.prefix.setdefault(marking_key(pair[1])[:2], set()).add(pair)
+
+    def find(self, model, kind=None, limit=40, minimum=DEFAULT_SIMILARITY):
+        results = []
+        for family, value in self.prefix.get(marking_key(model)[:2], ()):
+            rows = self.models[family, value]
+            if kind and family != kind:
+                continue
+            score = marking_rank(model, value)
+            if score and score >= minimum:
+                results.extend((score, r) for r in rows)
+        results.sort(key=lambda pair: (-pair[0], pair[1]["pn"]))
+        return results[: max(limit, sum(score == 100 for score, _ in results))]
 
 
 class Matcher:
@@ -97,7 +142,7 @@ class Matcher:
         kind = specs.get("kind")
         if self.rules.get(kind, {}).get(PRIMARY.get(kind)) == "ignore":
             return (kind, None)
-        return key(specs) or ((kind, None) if kind else None)
+        return catalog_key(specs) or ((kind, None) if kind else None)
 
     def similar_descriptions(self, specs):
         """Только подсказки. Совпали хотя бы два поля, явных расхождений нет."""
@@ -119,11 +164,10 @@ class Matcher:
         name, maker = self.dictionary.translate(name)
         suggestions = []
         try:
-            clean = re.sub(r"^\d{5,6}\s+", "", name)
-            possible = supported(clean) or name in self.known
-            family, model = query_marking(clean)
+            possible = supported(name) or name in self.known
+            family, model = query_marking(name)
             if not hits and family in CHIPS and not model:
-                suggestions = self.similar_descriptions(parse_marked_component(clean, family))
+                suggestions = self.similar_descriptions(parse_marked_component(name, family))
             if not hits and model:
                 ranked = self.marks.find(model, family, minimum=self.minimum)
                 hits = [r for score, r in ranked if score == 100]
@@ -138,9 +182,7 @@ class Matcher:
                         for score, r in ranked
                     ]
             if not hits and not suggestions and not family and possible:
-                q = parse(name)
-                q["pn"] = ""
-                specs = q["specs"]
+                specs = parse(name)["specs"]
                 if maker:
                     specs["maker"] = maker
                 kind = specs.get("kind")

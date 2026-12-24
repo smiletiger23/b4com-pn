@@ -56,7 +56,7 @@ class SupplyExcelTests(unittest.TestCase):
 
         with TemporaryDirectory() as folder:
             db = Path(folder) / "components.json"
-            write([parse(code + " 4K7") for code in ("220001", "240001")], db)
+            write([dict(pn=code, name="4K7", **parse("4K7")) for code in ("220001", "240001")], db)
             source = BytesIO()
             b = Workbook()
             for name in ("Название", "A", "B", "C", "A"):
@@ -91,7 +91,7 @@ class SupplyExcelTests(unittest.TestCase):
 
         with TemporaryDirectory() as folder:
             db = Path(folder) / "components.json"
-            write([parse(code + " 4K7") for code in ("240001", "290001")], db)
+            write([dict(pn=code, name="4K7", **parse("4K7")) for code in ("240001", "290001")], db)
             book = Workbook()
             for name in ("Название", "4K7", "неизвестно", "4700 Ом", "4.7k", ""):
                 book.active.append([name, 1])
