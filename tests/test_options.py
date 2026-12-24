@@ -22,7 +22,7 @@ class MatchingOptions(TestCase):
         self.db = Path(folder.name) / "components.json"
         write([catalog_row("220001", "Резистор 4K7"), catalog_row("240001", "Резистор 4K7")], self.db)
 
-    def test_catalog_routes_numeric_queries_only_to_exact_pn(self):
+    def test_numeric_query_skips_description_and_nominal_search(self):
         from unittest.mock import patch
 
         write(
@@ -47,6 +47,29 @@ class MatchingOptions(TestCase):
         self.assertEqual(codes("100000 Ом"), ["00100000"])
         self.assertEqual(codes("Резистор 100000"), ["00100000"])
         self.assertEqual(codes("100000 пФ"), ["220003"])
+
+    def test_numeric_query_prioritizes_pn_and_ranks_markings(self):
+        code = "12345678"
+        similar = "12345679"
+        score = pn.marking_rank(code, similar)
+        write(
+            [
+                catalog_row("220002", "Разъём " + similar),
+                catalog_row("220001", "Разъём " + code),
+                catalog_row(code, "Разъём " + code),
+            ],
+            self.db,
+        )
+        webapp.process(dict(action="preferences", minimum=score), self.db)
+        items = webapp.process(dict(query=code), self.db)["items"]
+        self.assertEqual([row["pn"] for row in items], [code, "220001", "220002"])
+        self.assertEqual([row["similarity"] for row in items[1:]], [100, score])
+        self.assertTrue(items[2]["diff"])
+        sorted_items = webapp.process(dict(query=code, sort="pn", desc=True), self.db)["items"]
+        self.assertEqual(sorted_items[0]["pn"], code)
+        webapp.process(dict(action="preferences", minimum=score + 1), self.db)
+        self.assertEqual(webapp.process(dict(query=code), self.db)["count"], 2)
+        self.assertEqual([r["pn"] for r in webapp.process(dict(query=similar), self.db)["items"]], ["220002"])
 
     def test_dielectric(self):
         for value in ("NP0", "C0G", "c0g", "np0"):

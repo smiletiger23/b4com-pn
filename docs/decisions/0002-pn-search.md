@@ -1,6 +1,6 @@
 # ADR-0002. Отдельный поиск внутреннего PN
 
-**Статус** — Accepted
+**Статус** — Superseded. Заменено [ADR-0003](0003-numeric-search.md).
 
 **Связанная задача** — [#70](https://github.com/smiletiger23/b4com-pn/issues/70)
 

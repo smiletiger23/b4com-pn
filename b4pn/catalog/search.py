@@ -62,24 +62,33 @@ def search_by_pn(rows, code: str):
     return [row for row in rows if row["pn"] == code]
 
 
+def search_by_marking(rows, model, family, minimum):
+    ranked = pn.Markings(rows).find(model, family, limit=len(rows), minimum=minimum)
+    return [dict(row, similarity=score) for score, row in ranked]
+
+
 def search_page(data, path, query):
-    """Запрос из одних цифр ищем только по PN, остальные — по описанию."""
+    """Цифры ищем по PN и маркировке, остальные запросы разбираем как описание."""
     query = query.strip()
-    by_pn = query.isdecimal()
+    numeric_query = query.isdecimal()
     catalog = read_json(path)
     total = len(catalog)
-    selected = search_by_pn(catalog, query) if by_pn else catalog
     overrides = read_json(sibling(path, "corrections.json")) or {}
     rows = [
         dict(r, specs=overrides[r["pn"]]["specs"], corrected=True)
         if has_correction(r, overrides)
         else pn.with_marking(r)
-        for r in selected
+        for r in catalog
     ]
     variants = aliases(path)
     q = {"specs": {}}
     model = None
-    if query and not by_pn:
+    if numeric_query:
+        model = query
+        direct = search_by_pn(rows, query)
+        matches_by_model = search_by_marking(rows, model, None, settings(path)[1])
+        rows = direct + [row for row in matches_by_model if row["pn"] != query]
+    elif query:
         terms = query.casefold().split()
         try:
             q = pn.parse(query)
@@ -87,8 +96,7 @@ def search_page(data, path, query):
             pass
         family, model = pn.query_marking(query)
         if model:
-            ranked = pn.Markings(rows).find(model, family, limit=len(rows), minimum=settings(path)[1])
-            found = [dict(r, similarity=score) for score, r in ranked]
+            found = search_by_marking(rows, model, family, settings(path)[1])
             if found:
                 q = {"specs": {"marking": model}}
         else:
@@ -146,6 +154,9 @@ def search_page(data, path, query):
             return n is None, n, value.casefold()
 
         rows.sort(key=order, reverse=bool(data.get("desc")))
+        if numeric_query:
+            # Сохраняем точный PN первым и при ручной сортировке остальных строк.
+            rows.sort(key=lambda row: row["pn"] != query)
     limit = data.get("limit", LIMIT)
     if limit not in (25, 50, 100, 200):
         limit = LIMIT
